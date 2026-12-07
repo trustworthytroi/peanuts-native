@@ -76,18 +76,19 @@ jobs:
 
       - name: Verify APK and record source commit
         run: |
-          test -s android/app/out/nxnative-android-inside1989.apk
+          test -s android/app/out/nxnative-android-peanuts.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging android/app/out/nxnative-android-peanuts.apk | head -1 | grep -F "name='dev.nxnative.android.inside1989'"
           cd android/app/out
-          sha256sum nxnative-android-inside1989.apk > nxnative-android-inside1989.apk.sha256
+          sha256sum nxnative-android-peanuts.apk > nxnative-android-peanuts.apk.sha256
           echo "Source commit: $(git -C ../../.. rev-parse HEAD)"
-          ls -lh nxnative-android-inside1989.apk*
+          ls -lh nxnative-android-peanuts.apk*
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: INSIDE-test-APK
           path: |
-            android/app/out/nxnative-android-inside1989.apk
-            android/app/out/nxnative-android-inside1989.apk.sha256
+            android/app/out/nxnative-android-peanuts.apk
+            android/app/out/nxnative-android-peanuts.apk.sha256
           if-no-files-found: error
           retention-days: 7
