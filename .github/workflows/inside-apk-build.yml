@@ -69,23 +69,24 @@ jobs:
           cd android/app
           ./gradlew --no-daemon \
             -PnxGames=0100D2D009028000 \
+            -PnxApp=peanuts \
             -PnxPackStage="$RUNNER_TEMP/inside-packer/stage" \
             apk
 
       - name: Verify APK and record source commit
         run: |
-          test -s android/app/out/nxnative-android.apk
+          test -s android/app/out/nxnative-android-peanuts.apk
           cd android/app/out
-          sha256sum nxnative-android.apk > nxnative-android.apk.sha256
+          sha256sum nxnative-android-peanuts.apk > nxnative-android-peanuts.apk.sha256
           echo "Source commit: $(git -C ../../.. rev-parse HEAD)"
-          ls -lh nxnative-android.apk*
+          ls -lh nxnative-android-peanuts.apk*
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: INSIDE-test-APK
           path: |
-            android/app/out/nxnative-android.apk
-            android/app/out/nxnative-android.apk.sha256
+            android/app/out/nxnative-android-peanuts.apk
+            android/app/out/nxnative-android-peanuts.apk.sha256
           if-no-files-found: error
           retention-days: 7
