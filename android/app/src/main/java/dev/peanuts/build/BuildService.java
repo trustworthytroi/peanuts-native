@@ -1167,8 +1167,8 @@ public final class BuildService extends Service {
         File rebuilt = stepPrepare(r, dump);
         int left = RuntimeShaders.missing(jobFile);
         int runtimeLeft = RuntimeShaders.missingInPack(this, r.titleId, rebuilt);
-        if (runtimeLeft > 0 && !bootstrap) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", runtimeLeft) + Prepare.RETRY_SHARE);
-        if (bootstrap) log("runtime shaders: bootstrap capture collected " + RuntimeShaders.captured(RuntimeShaders.captureDir(work)) + " GLSLC outputs; remaining scenes may add more shaders during play");
+        if (runtimeLeft > 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", runtimeLeft) + Prepare.RETRY_SHARE);
+        if (bootstrap) log("runtime shaders: bootstrap capture collected " + RuntimeShaders.captured(RuntimeShaders.captureDir(work)) + " GLSLC outputs; later scenes may compile more shaders during play");
         // Shaders still missing after the capture: when the capture made a difference (fewer missing), or its captures were already there from an earlier
         // build, the rest are not run-time shaders (no game run makes them, as Mario Kart 8 Deluxe's 135 of another version): the pack is kept, with a log
         // line, instead of asking for a Build again that could never get further. Only a capture that changed nothing on its first try is an error.
