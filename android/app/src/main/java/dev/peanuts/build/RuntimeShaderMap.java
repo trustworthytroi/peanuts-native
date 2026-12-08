@@ -90,9 +90,9 @@ public final class RuntimeShaderMap {
     /** Check the pack itself: an adopted job may have lost its shaders_missing count (issue #81). Reads only the library's entry table. */
     static int missing(InputStream tools, String titleId, File library) throws IOException {
         RuntimeInfo info = readInfo(tools, titleId);
-        // In bootstrap mode this is the target number of unique GLSLC outputs for the whole capture boot,
-        // not the remaining module count in the current (initially empty) library.
-        if (info.bootstrap > 0) return info.bootstrap;
+        // Bootstrap runs the bounded capture boot while the library is empty. Once at least one
+        // captured shader has translated into a module, the first pack can proceed.
+        if (info.bootstrap > 0) return libraryModules(titleId, library) > 0 ? 0 : info.bootstrap;
         return missingKeys(info.runtimeKeys, titleId, library);
     }
 
