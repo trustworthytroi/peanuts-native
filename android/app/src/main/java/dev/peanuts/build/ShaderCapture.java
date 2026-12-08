@@ -79,7 +79,7 @@ public final class ShaderCapture {
         box.setClickable(true);
         box.addView(new ProgressBar(a));
         TextView text = new TextView(a);
-        text.setText("Finishing graphics setup\n\nThis step finishes automatically.");
+        text.setText("Finishing graphics setup\n\nThis step finishes automatically. If you switch apps, capture pauses and resumes when you return.");
         text.setGravity(Gravity.CENTER);
         text.setTextColor(Color.WHITE);
         text.setTextSize(20);
