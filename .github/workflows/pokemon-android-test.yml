@@ -6,6 +6,7 @@ on:
     paths:
       - "dm/games/0100554023408000/**"
       - "dm/games/010034D02340E000/**"
+      - ".github/workflows/pokemon-android-test.yml"
   workflow_dispatch:
 
 permissions:
@@ -60,10 +61,28 @@ jobs:
 
       - name: Check both game profiles are present
         run: |
-          test -s dm/games/0100554023408000/game.tsv
-          test -s dm/games/010034D02340E000/game.tsv
-          grep -q '^name\tPokémon FireRed Version$' dm/games/0100554023408000/game.tsv
-          grep -q '^name\tPokémon Leaf Green Version$' dm/games/010034D02340E000/game.tsv
+          python3 - <<'PY'
+          from pathlib import Path
+
+          expected = {
+              "0100554023408000": "Pokémon FireRed Version",
+              "010034D02340E000": "Pokémon Leaf Green Version",
+          }
+          for title_id, expected_name in expected.items():
+              profile = Path("dm/games") / title_id / "game.tsv"
+              if not profile.is_file():
+                  raise SystemExit(f"Missing profile: {profile}")
+              names = [
+                  line.split("\t", 1)[1].strip()
+                  for line in profile.read_text(encoding="utf-8").splitlines()
+                  if line.startswith("name\t")
+              ]
+              if names != [expected_name]:
+                  raise SystemExit(
+                      f"{profile}: expected exactly {expected_name!r}, found {names!r}"
+                  )
+              print(f"Profile OK: {title_id} — {expected_name}")
+          PY
 
       - name: Build the native on-device packer stage
         run: zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/peanuts-ondevice"
