@@ -119,6 +119,7 @@ final class RuntimeShaders {
         if (gameAlive()) throw new IOException("Finishing graphics setup needs the game to start, and a game is running. Close it, then tap Retry.");
         File save = new File(work, "shader-capture-save");
         Files.deleteIfExists(ShaderCapture.error(dir).toPath());
+        boolean windowEnded = false;
         try {
             p.on(0, "Finishing graphics setup");
             Intent i = ShaderCapture.intent(c, titleId, game, pack, dir, save, captureKeys(c, titleId));
@@ -128,7 +129,7 @@ final class RuntimeShaders {
                 throw new IOException("Android did not let graphics setup start. Open the app and tap Retry.", e);
             }
             long t0 = SystemClock.elapsedRealtime();
-            boolean seen = false, windowEnded = false;
+            boolean seen = false;
             while (!cancelled.getAsBoolean()) {
                 SystemClock.sleep(1000);
                 int have = captured(dir);
