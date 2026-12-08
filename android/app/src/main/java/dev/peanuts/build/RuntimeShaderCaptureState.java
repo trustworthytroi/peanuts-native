@@ -1,0 +1,136 @@
+package dev.peanuts.build;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Records that a bootstrap game's scripted capture ran for the full capture window.
+ *
+ * A bootstrap profile's shader count is only a minimum needed to create its first
+ * non-empty library. Reaching that count does not mean that the title's menu or
+ * gameplay scenes have been visited. This marker prevents a later Prepare from
+ * treating that minimum as proof that capture is complete.
+ */
+final class RuntimeShaderCaptureState {
+    private static final String FILE = ".capture-complete.tsv";
+    private static final String FORMAT = "1";
+
+    private RuntimeShaderCaptureState() {}
+
+    static boolean complete(File captureDir, File pack, String titleId, String appVersion, String chain) {
+        try {
+            Map<String, String> marker = rows(new File(captureDir, FILE));
+            if (!FORMAT.equals(marker.get("format"))
+                    || !titleId.equalsIgnoreCase(marker.get("title_id"))
+                    || !appVersion.equals(marker.get("app_version"))
+                    || !chain.equals(marker.get("vk_chain"))) return false;
+
+            int recorded = positive(marker.get("captured"));
+            int required = positive(marker.get("required"));
+            if (recorded <= 0 || required <= 0) return false;
+            int current = captured(captureDir);
+            if (current < recorded || current < required) return false;
+
+            String expected = marker.get("pack_sha256");
+            return expected != null && expected.equals(sha256(new File(pack, "pack.tsv")));
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Called only after the bounded capture window ended and the minimum output count was met. */
+    static void markComplete(File captureDir, File pack, String titleId, String appVersion, String chain, int required)
+            throws IOException {
+        if (titleId == null || !titleId.matches("(?i)[0-9a-f]{16}")
+                || appVersion == null || appVersion.trim().isEmpty()
+                || chain == null || !chain.matches("[0-9a-f]{12}")
+                || required < 1) {
+            throw new IOException("Invalid runtime shader capture identity.");
+        }
+        int have = captured(captureDir);
+        if (have < required) {
+            throw new IOException("Runtime shader capture has only " + have + " of " + required + " required outputs.");
+        }
+        String packHash = sha256(new File(pack, "pack.tsv"));
+        String text = "format\t" + FORMAT + "\n"
+                + "title_id\t" + titleId.toUpperCase(java.util.Locale.ROOT) + "\n"
+                + "app_version\t" + appVersion + "\n"
+                + "vk_chain\t" + chain + "\n"
+                + "captured\t" + have + "\n"
+                + "required\t" + required + "\n"
+                + "pack_sha256\t" + packHash + "\n";
+
+        Files.createDirectories(captureDir.toPath());
+        File target = new File(captureDir, FILE);
+        File temporary = new File(captureDir, FILE + ".tmp");
+        try {
+            try (FileOutputStream out = new FileOutputStream(temporary)) {
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+            try {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary.toPath());
+        }
+    }
+
+    private static int captured(File dir) {
+        File[] files = dir.listFiles((d, name) -> name.endsWith(".glslc"));
+        if (files == null) return 0;
+        int count = 0;
+        for (File file : files) if (file.isFile()) count++;
+        return count;
+    }
+
+    private static int positive(String value) {
+        try {
+            int n = Integer.parseInt(value == null ? "" : value);
+            return n > 0 ? n : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static Map<String, String> rows(File file) throws IOException {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            int tab = line.indexOf('\t');
+            if (tab <= 0 || tab == line.length() - 1) continue;
+            String key = line.substring(0, tab);
+            if (out.putIfAbsent(key, line.substring(tab + 1).trim()) != null)
+                throw new IOException("Duplicate " + key + " row in " + file);
+        }
+        return out;
+    }
+
+    private static String sha256(File file) throws IOException {
+        if (file == null || !file.isFile()) throw new IOException("The completed pack has no pack.tsv.");
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (FileInputStream in = new FileInputStream(file)) {
+                byte[] buffer = new byte[32 * 1024];
+                for (int n; (n = in.read(buffer)) >= 0; ) if (n > 0) digest.update(buffer, 0, n);
+            }
+            StringBuilder out = new StringBuilder(64);
+            for (byte b : digest.digest()) out.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+            return out.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 is unavailable.", e);
+        }
+    }
+}
