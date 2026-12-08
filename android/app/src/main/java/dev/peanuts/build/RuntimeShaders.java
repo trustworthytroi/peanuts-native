@@ -167,7 +167,7 @@ final class RuntimeShaders {
                 if (bootstrap && activeMs >= CAPTURE_MS) {
                     windowEnded = true;
                     Log.i(TAG, "capture: bootstrap window ended with " + have + " GLSLC outputs after " + activeMs / 1000 + " active seconds");
-                    captureProgress(dir, p, 100, "Finishing graphics setup");
+                    p.on(100, "Finishing graphics setup");
                     break;
                 }
                 int pct = bootstrap
