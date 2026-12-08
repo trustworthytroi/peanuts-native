@@ -1242,6 +1242,14 @@ public final class PackService extends Service {
             default:
                 return "unknown step " + s;
         }
+        // A provisional runtime-GLSLC game has no shaders in its shipped profile. After the capture boot,
+        // shader_split.py writes the actual map beside pkg/; let both the translator and final packer load
+        // a per-job overlay made from those captured tables instead of the empty APK profile.
+        File runtimeProfileRoot = null;
+        if (!engine.simulated() && (s.equals("shaders") || s.equals("pack"))) {
+            runtimeProfileRoot = dev.peanuts.build.RuntimeProfileOverlay.prepare(
+                    new File(PackNative.repo(), "dm/games/" + j.titleId()), split, od);
+        }
         File logs = new File(od, "logs");
         logs.mkdirs();
         File log = new File(logs, (checking ? "check" : s) + ".log");   // PEANUTS: the full check's own log (checkKept)
@@ -1269,6 +1277,8 @@ public final class PackService extends Service {
         stepLog(j, s + ": " + mem.why);
         if (j.memLevel() > 0 && (s.equals("split") || s.equals("shaders"))) j.stepNote(s, "slower this time, to use less memory");
         PackEngine.setenv("DM_GAME", j.titleId());
+        PackEngine.setenv("DM_GAMES_DIR", runtimeProfileRoot == null ? "" : runtimeProfileRoot.getPath());
+        PackEngine.setenv("DM_GAMES_FIRST", runtimeProfileRoot == null ? "" : "1");
         PackEngine.setenv("DM_REWRITE_J", "1");
         PackEngine.setenv("NX_PACK_JOBS", String.valueOf(workers));
         // PEANUTS: the split's J is its process pool, one worker per fast core (CpuCores), the workers nxpack_worker (dm/peanuts/pack_worker, unpacked with the Python home) run
