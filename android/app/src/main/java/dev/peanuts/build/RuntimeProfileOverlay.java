@@ -9,9 +9,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Stream;
-import java.io.InputStream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * Builds an isolated profile for a first runtime-GLSLC shader capture.
@@ -66,28 +63,6 @@ public final class RuntimeProfileOverlay {
         }
 
         return root;
-    }
-
-    /** Extract only this title's profile from the APK/build-kit tools archive into private work storage. */
-    public static File extractProfile(InputStream tools, String titleId, File work) throws IOException {
-        File source = new File(new File(work, "runtime-profile-source"), titleId);
-        deleteTree(source.getParentFile());
-        String prefix = "dm/games/" + titleId + "/";
-        try (ZipInputStream zip = new ZipInputStream(tools)) {
-            for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                String name = entry.getName();
-                if (!name.startsWith(prefix) || entry.isDirectory()) continue;
-                String relative = name.substring(prefix.length());
-                if (relative.isEmpty() || relative.contains("../") || relative.startsWith("/")) continue;
-                File out = new File(source, relative);
-                File parent = out.getParentFile();
-                if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory())
-                    throw new IOException("Cannot create runtime profile folder " + parent);
-                Files.copy(zip, out.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
-        if (!new File(source, "game.tsv").isFile()) throw new IOException("The APK/build kit has no profile for " + titleId);
-        return source;
     }
 
     private static int bootstrapCount(File profile) throws IOException {
