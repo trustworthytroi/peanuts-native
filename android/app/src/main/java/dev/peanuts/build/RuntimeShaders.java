@@ -37,6 +37,8 @@ final class RuntimeShaders {
     /** A scripted bootstrap run must continue beyond the first shaders so its inputs can reach title and gameplay scenes. */
     private static final long CAPTURE_MS = 180_000;
     private static final long START_MS = 90_000;
+    /** A temporarily backgrounded capture may resume when the player returns; a forgotten task eventually fails clearly. */
+    private static final long PAUSE_LIMIT_MS = 10 * 60_000;
 
     private final Context c;
 
@@ -119,6 +121,7 @@ final class RuntimeShaders {
         if (gameAlive()) throw new IOException("Finishing graphics setup needs the game to start, and a game is running. Close it, then tap Retry.");
         File save = new File(work, "shader-capture-save");
         Files.deleteIfExists(ShaderCapture.error(dir).toPath());
+        RuntimeShaderCaptureState.clearProcess(dir);
         boolean windowEnded = false;
         try {
             p.on(0, "Finishing graphics setup");
@@ -129,32 +132,58 @@ final class RuntimeShaders {
                 throw new IOException("Android did not let graphics setup start. Open the app and tap Retry.", e);
             }
             long t0 = SystemClock.elapsedRealtime();
+            long previousTick = t0, activeMs = 0, pausedSince = 0;
             boolean seen = false;
             while (!cancelled.getAsBoolean()) {
                 SystemClock.sleep(1000);
+                long now = SystemClock.elapsedRealtime();
+                long delta = now - previousTick;
+                previousTick = now;
                 int have = captured(dir);
-                boolean alive = gameAlive();
+                boolean alive = RuntimeShaderCaptureState.processAlive(dir);
                 seen |= alive;
-                long elapsed = SystemClock.elapsedRealtime() - t0;
-                if (!bootstrap && have >= need) { p.on(100, "Finishing graphics setup"); break; }
+                long wallElapsed = now - t0;
+
+                File captureError = ShaderCapture.error(dir);
+                if (captureError.isFile()) {
+                    throw new IOException("Finishing graphics setup stopped. " + Prepare.RETRY_SHARE + "\n"
+                            + new String(Files.readAllBytes(captureError.toPath()), StandardCharsets.UTF_8));
+                }
                 if (seen && !alive) { Log.w(TAG, "capture: the game ended with " + have + " of " + need); break; }
-                if (!seen && elapsed > START_MS) throw new IOException("Finishing graphics setup could not start the game. " + Prepare.RETRY_SHARE);
-                if (elapsed > CAPTURE_MS) {
+                if (!seen && wallElapsed > START_MS) throw new IOException("Finishing graphics setup could not start the game. " + Prepare.RETRY_SHARE);
+
+                boolean foreground = alive && RuntimeShaderCaptureState.foreground(dir);
+                if (foreground) {
+                    activeMs += delta;
+                    pausedSince = 0;
+                } else if (seen) {
+                    if (pausedSince == 0) pausedSince = now;
+                    if (now - pausedSince > PAUSE_LIMIT_MS) {
+                        throw new IOException("Graphics capture has been paused for too long. Reopen Peanuts Native and tap Retry. " + Prepare.RETRY_SHARE);
+                    }
+                }
+
+                if (!bootstrap && have >= need) { p.on(100, "Finishing graphics setup"); break; }
+                if (bootstrap && activeMs >= CAPTURE_MS) {
                     windowEnded = true;
-                    Log.i(TAG, "capture: bootstrap window ended with " + have + " GLSLC outputs after " + elapsed / 1000 + " s");
+                    Log.i(TAG, "capture: bootstrap window ended with " + have + " GLSLC outputs after " + activeMs / 1000 + " active seconds");
                     p.on(100, "Finishing graphics setup");
                     break;
                 }
                 int pct = bootstrap
-                        ? (int) Math.min(95, 5 + elapsed * 90L / CAPTURE_MS)
+                        ? (int) Math.min(95, 5 + activeMs * 90L / CAPTURE_MS)
                         : (int) Math.min(95, 5 + have * 90L / Math.max(1, need));
-                String detail = bootstrap
-                        ? String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d shaders captured · %d of %d seconds", have, elapsed / 1000, CAPTURE_MS / 1000)
-                        : String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need);
+                String detail;
+                if (seen && !foreground) {
+                    detail = "Graphics capture paused — reopen Peanuts Native to resume";
+                } else if (bootstrap) {
+                    detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d shaders captured · %d of %d seconds", have, activeMs / 1000, CAPTURE_MS / 1000);
+                } else {
+                    detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need);
+                }
                 p.on(pct, detail);
-            }
         } finally {
-            endGame();   // also on cancellation, a start failure or timeout
+            endGame(dir);   // also on cancellation, a start failure or timeout
         }
         File error = ShaderCapture.error(dir);
         if (error.isFile()) throw new IOException("Finishing graphics setup stopped. " + Prepare.RETRY_SHARE + "\n" + new String(Files.readAllBytes(error.toPath()), StandardCharsets.UTF_8));
@@ -205,17 +234,22 @@ final class RuntimeShaders {
     }
 
     /** Ends the ":game" process (the game and its activity: GameActivity runs in it), as the system does when a game is swiped away */
-    private void endGame() {
-        // The run's exit record (ExitWatch: <files>/last-exit.txt, "state=running" while the game runs) gets the player's own "stopped" line first, so the launcher
-        // does not tell the player that the game ended unexpectedly: this end is the build's
+    private void endGame(File dir) {
+        // The PID marker identifies only the GameActivity launched for this capture.
         File rec = new File(c.getFilesDir(), "last-exit.txt");
         if (rec.isFile()) {
             try { Files.write(rec.toPath(), "state=stopped\n".getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND); } catch (IOException e) { Log.w(TAG, "capture: exit record " + e); }
         }
-        ActivityManager am = c.getSystemService(ActivityManager.class);
-        List<ActivityManager.RunningAppProcessInfo> l = am == null ? null : am.getRunningAppProcesses();
-        if (l != null) for (ActivityManager.RunningAppProcessInfo p : l) if (p.processName != null && p.processName.equals(c.getPackageName() + ":game")) android.os.Process.killProcess(p.pid);
+        int pid = RuntimeShaderCaptureState.processId(dir);
+        if (pid > 0 && new File("/proc/" + pid).isDirectory()) android.os.Process.killProcess(pid);
+        else {
+            ActivityManager am = c.getSystemService(ActivityManager.class);
+            List<ActivityManager.RunningAppProcessInfo> l = am == null ? null : am.getRunningAppProcesses();
+            if (l != null) for (ActivityManager.RunningAppProcessInfo p : l)
+                if (p.processName != null && p.processName.equals(c.getPackageName() + ":game")) android.os.Process.killProcess(p.pid);
+        }
         SystemClock.sleep(1500);
+        RuntimeShaderCaptureState.clearProcess(dir);
     }
 
     static String withLine(String text, String line) {
