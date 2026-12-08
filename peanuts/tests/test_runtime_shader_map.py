@@ -278,6 +278,8 @@ public final class RuntimeShaderMapTest {
         self.assertEqual(self.bootstrap_split(profile, runtime), 'true')
         self.assertEqual(self.bootstrap_split(profile, static), 'false')
 
+        # runtime_files writes its profile beside the helper's temporary job files.
+        (self.root / 'game.tsv').write_text(game.read_text())
         self.assertEqual(self.runtime_files(profile.read_text(), empty.read_text()), '[]')
         self.assertEqual(self.runtime_files(profile.read_text(), runtime.read_text()), 'null')
         lib = self.library(title, [])
