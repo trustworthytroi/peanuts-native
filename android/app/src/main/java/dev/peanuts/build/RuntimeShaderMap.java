@@ -90,8 +90,14 @@ public final class RuntimeShaderMap {
     /** Check the pack itself: an adopted job may have lost its shaders_missing count (issue #81). Reads only the library's entry table. */
     static int missing(InputStream tools, String titleId, File library) throws IOException {
         RuntimeInfo info = readInfo(tools, titleId);
-        if (info.bootstrap > 0) return Math.max(0, info.bootstrap - libraryModules(titleId, library));
+        // In bootstrap mode this is the target number of unique GLSLC outputs for the whole capture boot,
+        // not the remaining module count in the current (initially empty) library.
+        if (info.bootstrap > 0) return info.bootstrap;
         return missingKeys(info.runtimeKeys, titleId, library);
+    }
+
+    static boolean bootstrap(InputStream tools, String titleId) throws IOException {
+        return readInfo(tools, titleId).bootstrap > 0;
     }
 
     /** A first build may lack only boot-generated outputs; every file-based key must still be present. Null preserves normal failure handling. */
@@ -134,6 +140,11 @@ public final class RuntimeShaderMap {
     public static boolean bootstrapSplit(File profileMap, File found) throws IOException {
         if (bootstrapCount(profileMap) <= 0) return false;
         return !hasShaderRows(found) || allRuntimeRows(found);
+    }
+
+    /** True only after the capture pass has produced one or more runtime GLSLC rows. */
+    public static boolean bootstrapHasCaptured(File profileMap, File found) throws IOException {
+        return bootstrapCount(profileMap) > 0 && hasShaderRows(found) && allRuntimeRows(found);
     }
 
     private static boolean allRuntimeRows(File profileMap) throws IOException {
