@@ -1,4 +1,5 @@
 name: Pokémon Android test APK
+# Includes runtime shader capture lifecycle and background pause regression coverage.
 
 on:
   push:
