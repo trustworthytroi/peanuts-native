@@ -34,6 +34,10 @@ public final class ShaderCapture {
     public static void started(Activity a) throws IOException {
         if (!active(a)) return;
         RuntimeShaderCaptureState.markProcess(new File(a.getIntent().getStringExtra(DIR)), android.os.Process.myPid());
+        // The game Activity runs in :game. Keep that process in Android's foreground group while
+        // the build temporarily backgrounds its shader-capture Activity; otherwise LMK treats it
+        // as a cached game process even though the main BuildService is foreground.
+        dev.peanuts.GameHold.start(a, "Finishing graphics setup");
     }
 
     /** Capture time advances only while its rendering Activity is resumed; backgrounding pauses, rather than fails, the build. */
