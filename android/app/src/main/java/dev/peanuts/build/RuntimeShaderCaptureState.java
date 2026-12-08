@@ -83,8 +83,8 @@ final class RuntimeShaderCaptureState {
     static void writeProgress(File dir, int percent, String detail) throws IOException {
         if (dir == null) throw new IOException("Missing shader capture progress folder.");
         int safePercent = Math.max(0, Math.min(100, percent));
-        String safeDetail = (detail == null ? "" : detail).replace('\\t', ' ').replace('\\n', ' ').replace('\\r', ' ').trim();
-        String value = safePercent + "\\n" + safeDetail + "\\n";
+        String safeDetail = (detail == null ? "" : detail).replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim();
+        String value = safePercent + "\n" + safeDetail + "\n";
         Files.createDirectories(dir.toPath());
         File target = new File(dir, PROGRESS_FILE);
         File temporary = new File(dir, PROGRESS_FILE + ".tmp");
