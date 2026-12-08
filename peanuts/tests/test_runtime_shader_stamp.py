@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "android/app/src/main/java/dev/nxnative/android/RuntimeShaderStamp.java"
+CAPTURE_SOURCE = ROOT / "android/app/src/main/java/dev/peanuts/build/RuntimeShaderCaptureState.java"
 TITLE_ID = "0100554023408000"
 CHAIN = "0123456789ab"
 BASE_INPUTS = "14773e9bd84e"
@@ -38,6 +39,24 @@ public final class RuntimeShaderStampTestRunner {
 }
 """
 
+CAPTURE_RUNNER = r"""
+package dev.peanuts.build;
+import java.io.File;
+public final class RuntimeShaderCaptureStateTestRunner {
+    public static void main(String[] args) throws Exception {
+        File capture = new File(args[0]);
+        File pack = new File(args[1]);
+        String action = args[2];
+        if ("mark".equals(action)) {
+            RuntimeShaderCaptureState.markComplete(capture, pack, args[3], args[4], args[5], Integer.parseInt(args[6]));
+            System.out.println("WRITTEN");
+        } else {
+            System.out.println(RuntimeShaderCaptureState.complete(capture, pack, args[3], args[4], args[5]));
+        }
+    }
+}
+"""
+
 
 class RuntimeShaderStampTests(unittest.TestCase):
     @classmethod
@@ -48,11 +67,13 @@ class RuntimeShaderStampTests(unittest.TestCase):
         cls.classes.mkdir()
         config = cls.base / "BuildConfig.java"
         runner = cls.base / "RuntimeShaderStampTestRunner.java"
+        capture_runner = cls.base / "RuntimeShaderCaptureStateTestRunner.java"
         config.write_text(BUILD_CONFIG, encoding="utf-8")
         runner.write_text(RUNNER, encoding="utf-8")
+        capture_runner.write_text(CAPTURE_RUNNER, encoding="utf-8")
         subprocess.run(
             ["javac", "-encoding", "UTF-8", "-d", str(cls.classes),
-             str(config), str(SOURCE), str(runner)],
+             str(config), str(SOURCE), str(CAPTURE_SOURCE), str(runner), str(capture_runner)],
             check=True, capture_output=True, text=True,
         )
 
@@ -80,6 +101,43 @@ class RuntimeShaderStampTests(unittest.TestCase):
              str(pack), action, title, base],
             check=True, capture_output=True, text=True,
         ).stdout.strip()
+
+    def run_capture_state(self, capture, pack, action, title=TITLE_ID, version="0.1.10-test", chain=CHAIN, required=2):
+        args = ["java", "-cp", str(self.classes), "dev.peanuts.build.RuntimeShaderCaptureStateTestRunner",
+                str(capture), str(pack), action, title, version, chain]
+        if action == "mark":
+            args.append(str(required))
+        return subprocess.run(args, check=True, capture_output=True, text=True).stdout.strip()
+
+    def test_bootstrap_capture_requires_full_window_marker_bound_to_pack(self):
+        root = self.base / "capture-state"
+        capture = root / "glslc_capture"
+        pack = root / "pack"
+        lib_dir = pack / "shaders" / f"v-{CHAIN}"
+        capture.mkdir(parents=True)
+        lib_dir.mkdir(parents=True)
+        (capture / "boot-a.glslc").write_text("shader a", encoding="utf-8")
+        (capture / "boot-b.glslc").write_text("shader b", encoding="utf-8")
+        (pack / "pack.tsv").write_text("title_id\\t" + TITLE_ID + "\\n", encoding="utf-8")
+        library = lib_dir / "dmsh_vk.lib"
+        library.write_bytes(b"library bytes")
+
+        self.assertEqual(self.run_capture_state(capture, pack, "check"), "false")
+        self.assertEqual(self.run_capture_state(capture, pack, "mark"), "WRITTEN")
+        self.assertEqual(self.run_capture_state(capture, pack, "check"), "true")
+        self.assertEqual(self.run_capture_state(capture, pack, "check", version="0.1.11-test"), "false")
+        self.assertEqual(self.run_capture_state(capture, pack, "check", title="010034D02340E000"), "false")
+
+        library.write_bytes(b"changed library")
+        self.assertEqual(self.run_capture_state(capture, pack, "check"), "false")
+        library.write_bytes(b"library bytes")
+        (pack / "pack.tsv").write_text("title_id\\t" + TITLE_ID + "\\nversion\\tv1\\n", encoding="utf-8")
+        self.assertEqual(self.run_capture_state(capture, pack, "check"), "false")
+
+        self.assertEqual(self.run_capture_state(capture, pack, "mark"), "WRITTEN")
+        self.assertEqual(self.run_capture_state(capture, pack, "check"), "true")
+        (capture / "boot-b.glslc").unlink()
+        self.assertEqual(self.run_capture_state(capture, pack, "check"), "false")
 
     def test_accepts_capture_bound_to_current_base_profile(self):
         pack, _ = self.fixture("matching")
