@@ -33,6 +33,6 @@ address_space	39
 
 # ---- Shader split ----
 capture_keys	8:A*45/3
-runtime_shader_bootstrap	2
+runtime_shader_bootstrap	64
 shader_groups	/=romfs /glslc_capture/=runtime
 shader_note	Pokémon FireRed Version runtime GLSLC shaders; Android capture pending
