@@ -30,6 +30,22 @@ public final class ShaderCapture {
 
     public static boolean active(Activity a) { return a.getIntent().hasExtra(DIR); }
 
+    /** The capture process is identified by PID, not ActivityManager's sometimes incomplete process list. */
+    public static void started(Activity a) throws IOException {
+        if (!active(a)) return;
+        RuntimeShaderCaptureState.markProcess(new File(a.getIntent().getStringExtra(DIR)), android.os.Process.myPid());
+    }
+
+    /** Capture time advances only while its rendering Activity is resumed; backgrounding pauses, rather than fails, the build. */
+    public static void foreground(Activity a, boolean foreground) {
+        if (!active(a)) return;
+        try {
+            RuntimeShaderCaptureState.setForeground(new File(a.getIntent().getStringExtra(DIR)), foreground);
+        } catch (IOException e) {
+            android.util.Log.w("peanuts.build", "capture foreground state: " + e);
+        }
+    }
+
     public static File save(Activity a) throws IOException {
         if (!active(a)) return null;
         File save = new File(a.getIntent().getStringExtra(SAVE));
