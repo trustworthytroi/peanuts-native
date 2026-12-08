@@ -1162,7 +1162,9 @@ def require_shaders(g):
     """Stops a pack of a profile whose shader_map.tsv has no rows and that does not say the game has no NVN shaders, before a shader package or a library left by
     an earlier run (both empty, and current by every check) is packed"""
     f = g.dir / 'shader_map.tsv'
-    if f.is_file() and not map_keys(f) and not no_nvn_shaders(g):
+    bootstrap = g.get('runtime_shader_bootstrap', '0')
+    bootstrap_profile = bootstrap.isdigit() and int(bootstrap) > 0
+    if f.is_file() and not map_keys(f) and not no_nvn_shaders(g) and not bootstrap_profile:
         raise Error(f'the profile {g.id} has no shader in its shader_map.tsv, and does not say that the game has none: its shader library would be empty, and the game '
                     f'could not draw. The game keeps its shaders in a form shader_split.py does not read yet (the profile\'s README.md says where, when that is known). '
                     f'--no-shaders packs the code alone')
