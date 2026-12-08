@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Regression tests for a bootstrap game's per-device runtime shader identity."""
+import struct
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "android/app/src/main/java/dev/nxnative/android/RuntimeShaderStamp.java"
+TITLE_ID = "0100554023408000"
+CHAIN = "0123456789ab"
+BASE_INPUTS = "14773e9bd84e"
+CAPTURED_INPUTS = "bfa708e83333"
+
+BUILD_CONFIG = r"""
+package dev.nxnative.android;
+public final class BuildConfig {
+    public static final String NX_DMSH_VK_CHAIN = "0123456789ab";
+}
+"""
+
+RUNNER = r"""
+package dev.nxnative.android;
+import java.io.File;
+public final class RuntimeShaderStampTestRunner {
+    public static void main(String[] args) throws Exception {
+        File pack = new File(args[0]);
+        String action = args[1];
+        if ("write".equals(action)) {
+            RuntimeShaderStamp.write(pack, args[2], args[3]);
+            System.out.println("WRITTEN");
+        } else {
+            String value = RuntimeShaderStamp.inputs(pack, args[2], args[3]);
+            System.out.println(value == null ? "NONE" : value);
+        }
+    }
+}
+"""
+
+
+class RuntimeShaderStampTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="runtime-shader-stamp-test-")
+        cls.base = Path(cls.tmp.name)
+        cls.classes = cls.base / "classes"
+        cls.classes.mkdir()
+        config = cls.base / "BuildConfig.java"
+        runner = cls.base / "RuntimeShaderStampTestRunner.java"
+        config.write_text(BUILD_CONFIG, encoding="utf-8")
+        runner.write_text(RUNNER, encoding="utf-8")
+        subprocess.run(
+            ["javac", "-encoding", "UTF-8", "-d", str(cls.classes),
+             str(config), str(SOURCE), str(runner)],
+            check=True, capture_output=True, text=True,
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def fixture(self, name):
+        pack = self.base / name / "pack"
+        lib_dir = pack / "shaders" / f"v-{CHAIN}"
+        lib_dir.mkdir(parents=True)
+        header = bytearray(128)
+        struct.pack_into("<II", header, 0, 0x4B56534D, 1)
+        header[40:56] = TITLE_ID.encode("ascii")
+        header[56:72] = CAPTURED_INPUTS.encode("ascii")
+        (lib_dir / "dmsh_vk.lib").write_bytes(header)
+        (lib_dir / "inputs.tsv").write_text(
+            f"format\\t1\\ninputs\\t{CAPTURED_INPUTS}\\n", encoding="utf-8"
+        )
+        return pack, lib_dir
+
+    def run_java(self, pack, action, title=TITLE_ID, base=BASE_INPUTS):
+        return subprocess.run(
+            ["java", "-cp", str(self.classes), "dev.nxnative.android.RuntimeShaderStampTestRunner",
+             str(pack), action, title, base],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def test_accepts_capture_bound_to_current_base_profile(self):
+        pack, _ = self.fixture("matching")
+        self.assertEqual(self.run_java(pack, "write"), "WRITTEN")
+        self.assertEqual(self.run_java(pack, "read"), CAPTURED_INPUTS)
+
+    def test_rejects_marker_after_apk_base_profile_changes(self):
+        pack, _ = self.fixture("changed-base")
+        self.run_java(pack, "write")
+        self.assertEqual(self.run_java(pack, "read", base="aaaaaaaaaaaa"), "NONE")
+
+    def test_rejects_other_game(self):
+        pack, _ = self.fixture("wrong-game")
+        self.run_java(pack, "write")
+        self.assertEqual(self.run_java(pack, "read", title="010034D02340E000"), "NONE")
+
+    def test_rejects_library_or_stamp_changed_after_capture(self):
+        pack, lib_dir = self.fixture("changed-library")
+        self.run_java(pack, "write")
+        header = bytearray((lib_dir / "dmsh_vk.lib").read_bytes())
+        header[56:72] = b"aaaaaaaaaaaa"
+        (lib_dir / "dmsh_vk.lib").write_bytes(header)
+        self.assertEqual(self.run_java(pack, "read"), "NONE")
+
+        pack2, lib_dir2 = self.fixture("changed-inputs-file")
+        self.run_java(pack2, "write")
+        (lib_dir2 / "inputs.tsv").write_text("format\\t1\\ninputs\\taaaaaaaaaaaa\\n", encoding="utf-8")
+        self.assertEqual(self.run_java(pack2, "read"), "NONE")
+
+
+if __name__ == "__main__":
+    unittest.main()
