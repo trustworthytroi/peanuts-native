@@ -245,6 +245,11 @@ public final class RuntimeShaderMapTest {
         # every shipped profile but the all-run-time ones keeps the old checks
         flagged = sorted(p.parent.name for p in (REPO / 'dm/games').glob('*/shader_map.tsv') if self.all_runtime(p.read_text()) == 'true')
         self.assertLessEqual(set(flagged), {'010021C000B6A000', '0100CAC01C2E4000', '0100F8D01A06E000'})   # The Binding of Isaac: Afterbirth+ once its profile is in, Power Rangers: Rita's Rewind (#1209) and ASTLIBRA Revision (#896): every shader a run-time capture
+    def test_packer_allows_only_explicit_runtime_bootstrap_with_empty_map(self):
+        source = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')
+        self.assertIn("bootstrap = g.get('runtime_shader_bootstrap', '0')", source)
+        self.assertIn("and not bootstrap_profile:", source)
+
     def test_runtime_shader_bootstrap_profile(self):
         title = '0100554023408000'
         root = self.root / 'dm' / 'games' / title
@@ -278,9 +283,9 @@ public final class RuntimeShaderMapTest {
         lib = self.library(title, [])
         self.assertEqual(self.detect(entries, title, lib), '64')
         lib = self.library(title, [('1111111111111111', 1)])
-        self.assertEqual(self.detect(entries, title, lib), '64')
+        self.assertEqual(self.detect(entries, title, lib), '0')
         lib = self.library(title, [('1111111111111111', 1), ('2222222222222222', 1)])
-        self.assertEqual(self.detect(entries, title, lib), '64')
+        self.assertEqual(self.detect(entries, title, lib), '0')
 
     # PEANUTS end
 
