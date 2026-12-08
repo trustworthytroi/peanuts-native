@@ -1,6 +1,11 @@
 name: Pokémon Android test APK
 
 on:
+  push:
+    branches: [pokemon-support]
+    paths:
+      - "dm/games/0100554023408000/**"
+      - "dm/games/010034D02340E000/**"
   workflow_dispatch:
 
 permissions:
