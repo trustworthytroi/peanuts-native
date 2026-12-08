@@ -50,6 +50,15 @@ public final class RuntimeShaderCaptureStateTestRunner {
         if ("mark".equals(action)) {
             RuntimeShaderCaptureState.markComplete(capture, pack, args[3], args[4], args[5], Integer.parseInt(args[6]));
             System.out.println("WRITTEN");
+        } else if ("mark-pid".equals(action)) {
+            RuntimeShaderCaptureState.markProcess(capture, (int) ProcessHandle.current().pid());
+            System.out.println(RuntimeShaderCaptureState.processAlive(capture));
+        } else if ("foreground".equals(action)) {
+            RuntimeShaderCaptureState.setForeground(capture, Boolean.parseBoolean(args[3]));
+            System.out.println(RuntimeShaderCaptureState.foreground(capture));
+        } else if ("clear-pid".equals(action)) {
+            RuntimeShaderCaptureState.clearProcess(capture);
+            System.out.println(RuntimeShaderCaptureState.processAlive(capture));
         } else {
             System.out.println(RuntimeShaderCaptureState.complete(capture, pack, args[3], args[4], args[5]));
         }
@@ -108,6 +117,16 @@ class RuntimeShaderStampTests(unittest.TestCase):
         if action == "mark":
             args.append(str(required))
         return subprocess.run(args, check=True, capture_output=True, text=True).stdout.strip()
+
+    def test_capture_process_pid_and_background_state(self):
+        capture = self.base / "capture-process-state"
+        capture.mkdir(parents=True)
+        self.assertEqual(self.run_capture_state(capture, capture, "mark-pid"), "true")
+        self.assertEqual(self.run_capture_state(capture, capture, "check"), "false")
+        self.assertEqual(self.run_capture_state(capture, capture, "foreground", version="true"), "true")
+        self.assertEqual(self.run_capture_state(capture, capture, "foreground", version="false"), "false")
+        self.assertEqual(self.run_capture_state(capture, capture, "foreground", version="true"), "true")
+        self.assertEqual(self.run_capture_state(capture, capture, "clear-pid"), "false")
 
     def test_bootstrap_capture_requires_full_window_marker_bound_to_pack(self):
         root = self.base / "capture-state"
