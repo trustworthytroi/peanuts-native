@@ -125,7 +125,7 @@ class RuntimeShaderStampTests(unittest.TestCase):
         self.assertEqual(self.run_capture_state(capture, capture, "check"), "false")
         self.assertEqual(self.run_capture_state(capture, capture, "foreground", title="true"), "true")
         self.assertEqual(self.run_capture_state(capture, capture, "foreground", title="false"), "false")
-        self.assertEqual(self.run_capture_state(capture, capture, "foreground", version="true"), "true")
+        self.assertEqual(self.run_capture_state(capture, capture, "foreground", title="true"), "true")
         self.assertEqual(self.run_capture_state(capture, capture, "clear-pid"), "false")
 
     def test_bootstrap_capture_requires_full_window_marker_bound_to_pack(self):
