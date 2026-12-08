@@ -36,7 +36,7 @@ final class RuntimeShaders {
     private static final String ENV = "DM_GLSLC_CAPTURE";
     /** How long the game may run for its boot-time compiles (they come within seconds of the first frame) */
     private static final long CAPTURE_MS = 150_000;
-    private static final long START_MS = 30_000;
+    private static final long START_MS = 90_000;
 
     private final Context c;
 
