@@ -11,6 +11,7 @@ on:
       - "scripts/pack_android.py"
       - "peanuts/tests/test_runtime_shader_map.py"
       - "peanuts/tests/test_runtime_profile_overlay.py"
+      - "peanuts/tests/test_runtime_shader_stamp.py"
   workflow_dispatch:
 
 permissions:
