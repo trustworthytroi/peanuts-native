@@ -118,7 +118,7 @@ class RuntimeShaderStampTests(unittest.TestCase):
         lib_dir.mkdir(parents=True)
         (capture / "boot-a.glslc").write_text("shader a", encoding="utf-8")
         (capture / "boot-b.glslc").write_text("shader b", encoding="utf-8")
-        (pack / "pack.tsv").write_text("title_id\\t" + TITLE_ID + "\\n", encoding="utf-8")
+        (pack / "pack.tsv").write_text("title_id\t" + TITLE_ID + "\\n", encoding="utf-8")
         library = lib_dir / "dmsh_vk.lib"
         library.write_bytes(b"library bytes")
 
@@ -131,7 +131,7 @@ class RuntimeShaderStampTests(unittest.TestCase):
         library.write_bytes(b"changed library")
         self.assertEqual(self.run_capture_state(capture, pack, "check"), "false")
         library.write_bytes(b"library bytes")
-        (pack / "pack.tsv").write_text("title_id\\t" + TITLE_ID + "\\nversion\\tv1\\n", encoding="utf-8")
+        (pack / "pack.tsv").write_text("title_id\\t" + TITLE_ID + "\\nversion\tv1\n", encoding="utf-8")
         self.assertEqual(self.run_capture_state(capture, pack, "check"), "false")
 
         self.assertEqual(self.run_capture_state(capture, pack, "mark"), "WRITTEN")
