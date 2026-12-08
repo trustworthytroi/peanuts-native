@@ -27,7 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.nio.file.StandardCopyOption;
 
 /**
  * The Prepare step without MainActivity's Ondevice panel: what Ondevice.Panel.picked → checked → go/adopt does, done directly against upstream's classes
@@ -282,7 +281,6 @@ final class Prepare {
         long lastChange = SystemClock.elapsedRealtime(), lastReadable = lastChange;
         BuildWatch.Watch w = new BuildWatch.Watch(SystemClock.uptimeMillis(), hangMs);   // the watchdog (watch below)
         String lastJson = null;
-        boolean runtimeOverlayApplied = false;
         while (!cancelled) {
             SystemClock.sleep(1000);
             String json = read(file);
@@ -297,16 +295,6 @@ final class Prepare {
             JSONObject o;
             try { o = new JSONObject(json); } catch (org.json.JSONException e) { continue; }
             String state = o.optString("state"), reason = o.optString("reason"), step = o.optString("step");
-            // The runtime GLSLC split is the source of truth for a provisional profile's shader tables.
-            // Install its isolated profile before the shaders step starts; the packer reads env.txt for
-            // each tool invocation, so both shader_reuse.py and pack_android.py see the same tables.
-            JSONObject stepsNow = o.optJSONObject("steps");
-            JSONObject splitNow = stepsNow == null ? null : stepsNow.optJSONObject("split");
-            if (!runtimeOverlayApplied && "shaders".equals(step) && splitNow != null
-                    && "done".equals(splitNow.optString("state"))) {
-                prepareRuntimeProfile(file, id);
-                runtimeOverlayApplied = true;
-            }
             // a paused or failed job resumed (while the full check holds the packer, or its worker is slow to start), or one the packer still held from an
             // earlier run: its state is not this run's until the packer saves it. A message counts as the file does: a state whose write failed (a full
             // disk) reaches the build by it alone
@@ -800,28 +788,6 @@ final class Prepare {
 
     private static long ticks() {
         try { return Os.sysconf(OsConstants._SC_CLK_TCK); } catch (RuntimeException e) { return 100; }   // Linux's USER_HZ on every Android
-    }
-
-    private void prepareRuntimeProfile(File jobFile, String titleId) throws IOException {
-        File ondevice = jobFile.getParentFile();
-        File work = ondevice == null ? null : ondevice.getParentFile();
-        if (work == null) throw new IOException("Cannot locate the game's work folder for its runtime shader profile.");
-        File split = new File(ondevice, "split");
-        File source = RuntimeProfileOverlay.extractProfile(Kits.tables(c, titleId), titleId, work);
-        File root = RuntimeProfileOverlay.prepare(source, split, work);
-        if (root == null) return; // the first, pre-capture split is intentionally empty
-        File env = new File(ondevice, "env.txt");
-        String text = read(env);
-        text = RuntimeShaders.withLine(text, "DM_GAMES_DIR=" + root.getAbsolutePath());
-        text = RuntimeShaders.withLine(text, "DM_GAMES_FIRST=1");
-        File partial = new File(ondevice, "env.txt.partial");
-        Files.write(partial.toPath(), text.getBytes(StandardCharsets.UTF_8));
-        try {
-            Files.move(partial.toPath(), env.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(partial.toPath());
-        }
-        log("prepare: runtime shader profile installed from the captured split");
     }
 
     private static String read(File f) {
