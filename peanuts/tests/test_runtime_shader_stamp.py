@@ -52,7 +52,7 @@ public final class RuntimeShaderCaptureStateTestRunner {
             System.out.println("WRITTEN");
         } else if ("read-progress".equals(action)) {
             String[] progress = RuntimeShaderCaptureState.readProgress(capture);
-            System.out.println(progress == null ? "NONE" : progress[0] + "\\t" + progress[1]);
+            System.out.println(progress == null ? "NONE" : progress[0] + "\t" + progress[1]);
         } else if ("mark".equals(action)) {
             RuntimeShaderCaptureState.markComplete(capture, pack, args[3], args[4], args[5], Integer.parseInt(args[6]));
             System.out.println("WRITTEN");
@@ -127,15 +127,18 @@ class RuntimeShaderStampTests(unittest.TestCase):
     def test_capture_progress_snapshot_round_trips(self):
         capture = self.base / "capture-progress-state"
         capture.mkdir(parents=True)
-        command = ["java", "-cp", str(self.classes), "dev.peanuts.build.RuntimeShaderCaptureStateTestRunner",
-                   str(capture), str(capture), "write-progress", "82",
-                   "2 shaders captured · 148 of 180 seconds"]
-        written = subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+        runner = ["java", "-cp", str(self.classes), "dev.peanuts.build.RuntimeShaderCaptureStateTestRunner",
+                  str(capture), str(capture)]
+        written = subprocess.run(
+            runner + ["write-progress", "82", "2 shaders captured · 148 of 180 seconds"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
         self.assertEqual(written, "WRITTEN")
 
-        command[2] = "read-progress"
-        snapshot = subprocess.run(command[:4], check=True, capture_output=True, text=True).stdout.strip()
-        self.assertEqual(snapshot, "82\\t2 shaders captured · 148 of 180 seconds")
+        snapshot = subprocess.run(
+            runner + ["read-progress"], check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        self.assertEqual(snapshot, "82\t2 shaders captured · 148 of 180 seconds")
 
     def test_capture_process_pid_and_background_state(self):
         capture = self.base / "capture-process-state"
