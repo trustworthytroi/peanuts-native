@@ -22,6 +22,8 @@ romfs_marker	LeafGreen_e.gba
 zip_store	.gba:.metallib
 
 # ---- Memory ----
+# Android bring-up: the rewritten main/subsdk0/sdk images occupy 102 MiB (the host logged modules 0x6600000); 64 MiB default under-reports them. Rounded image + 4 MiB margin = 106 MiB.
+mem_used	0x6a00000
 # Android bring-up: 8.25 GB profile block leaves a 3.375 GB guest heap after the 4.375 GB alias, 256 MB module area and 256 MB stack. FireRed/LeafGreen call SetHeapSize(0xC9400000); the previous 5 GB guess left only 128 MB. This is virtual address space, not committed phone RAM.
 mem_reserve	0x210000000
 # guess
