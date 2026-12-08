@@ -8,6 +8,7 @@ on:
       - "dm/games/010034D02340E000/**"
       - ".github/workflows/pokemon-android-test.yml"
       - "android/app/src/**"
+      - "scripts/pack_android.py"
       - "peanuts/tests/test_runtime_shader_map.py"
   workflow_dispatch:
 
