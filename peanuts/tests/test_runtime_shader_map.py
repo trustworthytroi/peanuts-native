@@ -123,13 +123,13 @@ public final class RuntimeShaderMapTest {
         lib = self.library(title, [(key, 1) for key in sorted(static)])
         self.assertEqual(self.detect(entries, title, lib), '9')
         lib = self.library(title, [(key, 1) for key in sorted(static | runtime)])
-        self.assertEqual(self.detect(entries, title, lib), '0')
+        self.assertEqual(self.detect(entries, title, lib), '64')
 
     def test_entry_without_modules_is_still_missing(self):
         title = '0100000000000001'
         entries = {f'dm/games/{title}/shader_map.tsv': 'vs_runtime.bin\t0\tvertex\tffffffffffffffff\t/glslc_capture/a.glslc\n'}
         lib = self.library(title, [('ffffffffffffffff', 0)])
-        self.assertEqual(self.detect(entries, title, lib), '1')
+        self.assertEqual(self.detect(entries, title, lib), '64')
         lib = self.library(title, [('ffffffffffffffff', 1)])
         self.assertEqual(self.detect(entries, title, lib), '0')
 
@@ -252,7 +252,7 @@ public final class RuntimeShaderMapTest {
         profile = root / 'shader_map.tsv'
         game = root / 'game.tsv'
         profile.write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n')
-        game.write_text('runtime_shader_bootstrap\t2\ncapture_keys\t8:A*45/3\n')
+        game.write_text('runtime_shader_bootstrap\t64\ncapture_keys\t8:A*45/3\n')
         entries = {
             f'dm/games/{title}/game.tsv': game.read_text(),
             f'dm/games/{title}/shader_map.tsv': profile.read_text(),
@@ -273,8 +273,10 @@ public final class RuntimeShaderMapTest {
         self.assertEqual(self.bootstrap_split(profile, runtime), 'true')
         self.assertEqual(self.bootstrap_split(profile, static), 'false')
 
+        self.assertEqual(self.runtime_files(profile.read_text(), empty.read_text()), '[]')
+        self.assertEqual(self.runtime_files(profile.read_text(), runtime.read_text()), 'null')
         lib = self.library(title, [])
-        self.assertEqual(self.detect(entries, title, lib), '2')
+        self.assertEqual(self.detect(entries, title, lib), '64')
         lib = self.library(title, [('1111111111111111', 1)])
         self.assertEqual(self.detect(entries, title, lib), '1')
         lib = self.library(title, [('1111111111111111', 1), ('2222222222222222', 1)])
