@@ -7,6 +7,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -111,12 +113,38 @@ final class Job {
 
     static Job read(File f) throws IOException {
         try {
-            JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            JSONObject o = new JSONObject(new String(readCompleteFile(f), StandardCharsets.UTF_8));
             if (o.optInt("format") != FORMAT) throw new IOException(f + ": job format " + o.optInt("format") + ", this app writes " + FORMAT);
             return new Job(f, o);
         } catch (JSONException e) {
             throw new IOException(f + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * Read to EOF before closing. Some Android shared-storage/FUSE providers can report an I/O
+     * error from close() after every byte has already been delivered. The JSON is fully available
+     * in that case, so a close-only error must not turn a completed build into a failed one.
+     * Errors while reading remain fatal; a close error is attached to them for diagnostics.
+     */
+    private static byte[] readCompleteFile(File file) throws IOException {
+        FileInputStream in = new FileInputStream(file);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        IOException readFailure = null;
+        try {
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) != -1; ) out.write(buffer, 0, n);
+        } catch (IOException e) {
+            readFailure = e;
+        }
+        try {
+            in.close();
+        } catch (IOException closeFailure) {
+            if (readFailure != null) readFailure.addSuppressed(closeFailure);
+            // EOF was reached and all bytes are already in memory: ignore close-only FUSE errors.
+        }
+        if (readFailure != null) throw readFailure;
+        return out.toByteArray();
     }
 
     /** A job as the service sends it (the same JSON) */
