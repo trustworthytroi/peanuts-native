@@ -94,6 +94,9 @@ jobs:
       - name: Test captured runtime shader profile overlay
         run: python3 peanuts/tests/test_runtime_profile_overlay.py
 
+      - name: Test per-device runtime shader pack identity
+        run: python3 peanuts/tests/test_runtime_shader_stamp.py
+
       - name: Build the native on-device packer stage
         run: zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/peanuts-ondevice"
 
