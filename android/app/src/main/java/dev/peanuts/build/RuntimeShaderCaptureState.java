@@ -27,6 +27,57 @@ final class RuntimeShaderCaptureState {
 
     private RuntimeShaderCaptureState() {}
 
+    private static final String PROCESS_FILE = ".capture-process.pid";
+    private static final String FOREGROUND_FILE = ".capture-foreground";
+
+    /** Called by GameActivity after Native.start succeeds. */
+    static void markProcess(File captureDir, int pid) throws IOException {
+        if (pid <= 0) throw new IOException("Invalid shader-capture process ID.");
+        writeState(captureDir, PROCESS_FILE, Integer.toString(pid) + "\\n");
+        setForeground(captureDir, true);
+    }
+
+    /** PID of the exact capture activity, or 0 when it has not started. */
+    static int processId(File captureDir) {
+        try {
+            String value = new String(Files.readAllBytes(new File(captureDir, PROCESS_FILE).toPath()), StandardCharsets.UTF_8).trim();
+            int pid = Integer.parseInt(value);
+            return pid > 0 ? pid : 0;
+        } catch (IOException | NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** Uses /proc directly; ActivityManager may omit a secondary :game process on some Android builds. */
+    static boolean processAlive(File captureDir) {
+        int pid = processId(captureDir);
+        return pid > 0 && new File("/proc/" + pid).isDirectory();
+    }
+
+    static void setForeground(File captureDir, boolean foreground) throws IOException {
+        writeState(captureDir, FOREGROUND_FILE, foreground ? "1\\n" : "0\\n");
+    }
+
+    static boolean foreground(File captureDir) {
+        try {
+            return "1".equals(new String(Files.readAllBytes(new File(captureDir, FOREGROUND_FILE).toPath()), StandardCharsets.UTF_8).trim());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static void clearProcess(File captureDir) {
+        try {
+            Files.deleteIfExists(new File(captureDir, PROCESS_FILE).toPath());
+            Files.deleteIfExists(new File(captureDir, FOREGROUND_FILE).toPath());
+        } catch (IOException ignored) { }
+    }
+
+    private static void writeState(File dir, String name, String value) throws IOException {
+        Files.createDirectories(dir.toPath());
+        Files.write(new File(dir, name).toPath(), value.getBytes(StandardCharsets.UTF_8));
+    }
+
     static boolean complete(File captureDir, File pack, String titleId, String appVersion, String chain) {
         try {
             Map<String, String> marker = rows(new File(captureDir, FILE));
