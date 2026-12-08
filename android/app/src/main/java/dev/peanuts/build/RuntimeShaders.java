@@ -100,10 +100,6 @@ final class RuntimeShaders {
 
     static File captureDir(File work) { return new File(work, "glslc_capture"); }
 
-    private static void captureProgress(File dir, Prepare.Progress progress, int percent, String detail) {
-        progress.on(percent, detail);
-    }
-
     static int captured(File dir) {
         String[] l = dir.list((d, n) -> n.endsWith(".glslc"));
         return l == null ? 0 : l.length;
@@ -128,7 +124,7 @@ final class RuntimeShaders {
         RuntimeShaderCaptureState.clearProcess(dir);
         boolean windowEnded = false;
         try {
-            captureProgress(dir, p, 0, "Finishing graphics setup");
+            p.on(0, "Finishing graphics setup");
             Intent i = ShaderCapture.intent(c, titleId, game, pack, dir, save, captureKeys(c, titleId));
             try {
                 c.startActivity(i);
@@ -167,7 +163,7 @@ final class RuntimeShaders {
                     }
                 }
 
-                if (!bootstrap && have >= need) { captureProgress(dir, p, 100, "Finishing graphics setup"); break; }
+                if (!bootstrap && have >= need) { p.on(100, "Finishing graphics setup"); break; }
                 if (bootstrap && activeMs >= CAPTURE_MS) {
                     windowEnded = true;
                     Log.i(TAG, "capture: bootstrap window ended with " + have + " GLSLC outputs after " + activeMs / 1000 + " active seconds");
@@ -185,7 +181,7 @@ final class RuntimeShaders {
                 } else {
                     detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need);
                 }
-                captureProgress(dir, p, pct, detail);
+                p.on(pct, detail);
             }
         } finally {
             endGame(dir);   // also on cancellation, a start failure or timeout
