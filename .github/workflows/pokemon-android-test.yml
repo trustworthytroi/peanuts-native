@@ -13,6 +13,7 @@ on:
       - "peanuts/tests/test_runtime_shader_map.py"
       - "peanuts/tests/test_runtime_profile_overlay.py"
       - "peanuts/tests/test_runtime_shader_stamp.py"
+      - "peanuts/tests/test_build_pack_destination.py"
   workflow_dispatch:
 
 permissions:
@@ -98,6 +99,9 @@ jobs:
 
       - name: Test per-device runtime shader pack identity
         run: python3 peanuts/tests/test_runtime_shader_stamp.py
+
+      - name: Test selected Build destination for pack output
+        run: python3 peanuts/tests/test_build_pack_destination.py
 
       - name: Build the native on-device packer stage
         run: zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/peanuts-ondevice"
