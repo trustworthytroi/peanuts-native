@@ -113,7 +113,7 @@ public final class ShaderCapture {
         box.addView(detail, new LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView instruction = new TextView(a);
-        instruction.setText("This step finishes automatically.\\n\\nStay on this Screen until it's Complete");
+        instruction.setText("This step finishes automatically.\n\nStay on this Screen until it's Complete");
         instruction.setGravity(Gravity.CENTER);
         instruction.setTextColor(Color.WHITE);
         instruction.setTextSize(17);
