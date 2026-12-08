@@ -33,7 +33,7 @@ final class RuntimeShaderCaptureState {
     /** Called by GameActivity after Native.start succeeds. */
     static void markProcess(File captureDir, int pid) throws IOException {
         if (pid <= 0) throw new IOException("Invalid shader-capture process ID.");
-        writeState(captureDir, PROCESS_FILE, Integer.toString(pid) + "\\n");
+        writeState(captureDir, PROCESS_FILE, Integer.toString(pid));
         setForeground(captureDir, true);
     }
 
@@ -55,7 +55,7 @@ final class RuntimeShaderCaptureState {
     }
 
     static void setForeground(File captureDir, boolean foreground) throws IOException {
-        writeState(captureDir, FOREGROUND_FILE, foreground ? "1\\n" : "0\\n");
+        writeState(captureDir, FOREGROUND_FILE, foreground ? "1" : "0");
     }
 
     static boolean foreground(File captureDir) {
