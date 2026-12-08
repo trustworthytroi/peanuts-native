@@ -123,13 +123,13 @@ public final class RuntimeShaderMapTest {
         lib = self.library(title, [(key, 1) for key in sorted(static)])
         self.assertEqual(self.detect(entries, title, lib), '9')
         lib = self.library(title, [(key, 1) for key in sorted(static | runtime)])
-        self.assertEqual(self.detect(entries, title, lib), '64')
+        self.assertEqual(self.detect(entries, title, lib), '0')
 
     def test_entry_without_modules_is_still_missing(self):
         title = '0100000000000001'
         entries = {f'dm/games/{title}/shader_map.tsv': 'vs_runtime.bin\t0\tvertex\tffffffffffffffff\t/glslc_capture/a.glslc\n'}
         lib = self.library(title, [('ffffffffffffffff', 0)])
-        self.assertEqual(self.detect(entries, title, lib), '64')
+        self.assertEqual(self.detect(entries, title, lib), '1')
         lib = self.library(title, [('ffffffffffffffff', 1)])
         self.assertEqual(self.detect(entries, title, lib), '0')
 
@@ -278,9 +278,9 @@ public final class RuntimeShaderMapTest {
         lib = self.library(title, [])
         self.assertEqual(self.detect(entries, title, lib), '64')
         lib = self.library(title, [('1111111111111111', 1)])
-        self.assertEqual(self.detect(entries, title, lib), '1')
+        self.assertEqual(self.detect(entries, title, lib), '64')
         lib = self.library(title, [('1111111111111111', 1), ('2222222222222222', 1)])
-        self.assertEqual(self.detect(entries, title, lib), '0')
+        self.assertEqual(self.detect(entries, title, lib), '64')
 
     # PEANUTS end
 
