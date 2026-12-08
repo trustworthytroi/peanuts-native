@@ -96,9 +96,10 @@ public final class RuntimeShaderMap {
 
     /** A first build may lack only boot-generated outputs; every file-based key must still be present. Null preserves normal failure handling. */
     public static java.util.List<String> missingRuntime(File profile, File found) throws IOException {
-        // A bootstrap profile has no keys until the first capture. The first pass remains unselected;
-        // after capture PackService accepts only a split made entirely of runtime GLSLC outputs.
-        if (bootstrapCount(profile) > 0) return null;
+        // A bootstrap profile has no keys until the first capture. Select zero keys for the empty first pass;
+        // after capture, leave the runtime-only split unselected so every captured output is translated.
+        if (bootstrapCount(profile) > 0)
+            return hasShaderRows(found) ? null : java.util.Collections.emptyList();
         Set<String> expected = new HashSet<>(), runtime = new HashSet<>(), have = new HashSet<>();
         for (File file : new File[] {profile, found}) {
             try (BufferedReader r = java.nio.file.Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
