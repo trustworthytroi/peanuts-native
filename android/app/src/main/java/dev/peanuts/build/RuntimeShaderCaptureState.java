@@ -77,6 +77,46 @@ final class RuntimeShaderCaptureState {
         Files.write(new File(dir, name).toPath(), value.getBytes(StandardCharsets.UTF_8));
     }
 
+    private static final String PROGRESS_FILE = ".capture-progress";
+    
+    /** One shared progress snapshot for the Build notification and the in-game capture cover. */
+    static void writeProgress(File dir, int percent, String detail) throws IOException {
+        if (dir == null) throw new IOException("Missing shader capture progress folder.");
+        int safePercent = Math.max(0, Math.min(100, percent));
+        String safeDetail = (detail == null ? "" : detail).replace('\\t', ' ').replace('\\n', ' ').replace('\\r', ' ').trim();
+        String value = safePercent + "\\n" + safeDetail + "\\n";
+        Files.createDirectories(dir.toPath());
+        File target = new File(dir, PROGRESS_FILE);
+        File temporary = new File(dir, PROGRESS_FILE + ".tmp");
+        try {
+            try (FileOutputStream out = new FileOutputStream(temporary)) {
+                out.write(value.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+            try {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary.toPath());
+        }
+    }
+
+    /** Returns {percent, detail}, or null before the Build service publishes its first update. */
+    static String[] readProgress(File dir) {
+        if (dir == null) return null;
+        try {
+            List<String> lines = Files.readAllLines(new File(dir, PROGRESS_FILE).toPath(), StandardCharsets.UTF_8);
+            if (lines.size() < 2) return null;
+            int percent = Integer.parseInt(lines.get(0).trim());
+            if (percent < 0 || percent > 100) return null;
+            return new String[] {Integer.toString(percent), lines.get(1)};
+        } catch (IOException | NumberFormatException e) {
+            return null;
+        }
+    }
+
     static boolean complete(File captureDir, File pack, String titleId, String appVersion, String chain) {
         try {
             Map<String, String> marker = rows(new File(captureDir, FILE));
