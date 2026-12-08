@@ -70,7 +70,7 @@ class RuntimeShaderStampTests(unittest.TestCase):
         header[56:72] = CAPTURED_INPUTS.encode("ascii")
         (lib_dir / "dmsh_vk.lib").write_bytes(header)
         (lib_dir / "inputs.tsv").write_text(
-            f"format\\t1\\ninputs\\t{CAPTURED_INPUTS}\\n", encoding="utf-8"
+            f"format\t1\ninputs\t{CAPTURED_INPUTS}\n", encoding="utf-8"
         )
         return pack, lib_dir
 
@@ -106,7 +106,7 @@ class RuntimeShaderStampTests(unittest.TestCase):
 
         pack2, lib_dir2 = self.fixture("changed-inputs-file")
         self.run_java(pack2, "write")
-        (lib_dir2 / "inputs.tsv").write_text("format\\t1\\ninputs\\taaaaaaaaaaaa\\n", encoding="utf-8")
+        (lib_dir2 / "inputs.tsv").write_text("format\t1\ninputs\taaaaaaaaaaaa\n", encoding="utf-8")
         self.assertEqual(self.run_java(pack2, "read"), "NONE")
 
 
