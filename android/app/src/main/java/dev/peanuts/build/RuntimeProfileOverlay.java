@@ -34,9 +34,9 @@ public final class RuntimeProfileOverlay {
 
         File splitMap = new File(split, "shader_map.tsv");
         int shaderRows = runtimeShaderRows(splitMap);
-        if (shaderRows == 0) {
-            throw new IOException("Runtime GLSLC capture has not produced a usable shader map: " + splitMap);
-        }
+        // The first build pass deliberately has an empty split. It must still finish once so
+        // Prepare can start the hidden capture boot; the second split will contain the outputs.
+        if (shaderRows == 0) return null;
         for (String table : TABLES) {
             if (!new File(split, table).isFile()) {
                 throw new IOException("Runtime GLSLC split is incomplete; missing " + new File(split, table));
@@ -90,7 +90,7 @@ public final class RuntimeProfileOverlay {
         if (!map.isFile()) return 0;
         Set<String> keys = new HashSet<>();
         for (String line : Files.readAllLines(map.toPath(), StandardCharsets.UTF_8)) {
-            if (line.isEmpty() || line.startsWith("#") || line.startsWith("package\\t")) continue;
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("package\t")) continue;
             String[] cols = line.split("\\t", 6);
             if (cols.length < 5 || !cols[0].endsWith(".bin")) continue;
             if (!cols[4].startsWith("/glslc_capture/")) {
