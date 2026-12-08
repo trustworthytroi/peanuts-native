@@ -1,0 +1,86 @@
+name: Pokémon Android test APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pokemon-android-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build native Android test APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: false
+
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh ninja-build cmake curl unzip zip openjdk-21-jdk
+
+      - name: Set up Java 21
+        run: |
+          echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64" >> "$GITHUB_ENV"
+          echo "/usr/lib/jvm/java-21-openjdk-amd64/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Android SDK and NDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -1)"
+          test -n "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT"; exit 1; }
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1" \
+            "ndk;28.2.13676358"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          printf 'sdk.dir=%s\n' "$SDK_ROOT" > android/local.properties
+
+      - name: Check both game profiles are present
+        run: |
+          test -s dm/games/0100554023408000/game.tsv
+          test -s dm/games/010034D02340E000/game.tsv
+          grep -q '^name\tPokémon FireRed Version$' dm/games/0100554023408000/game.tsv
+          grep -q '^name\tPokémon Leaf Green Version$' dm/games/010034D02340E000/game.tsv
+
+      - name: Build the native on-device packer stage
+        run: zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/peanuts-ondevice"
+
+      - name: Build Peanuts Native test APK with both games
+        working-directory: android/app
+        run: |
+          ./gradlew --no-daemon apk \
+            -PnxPackStage="$RUNNER_TEMP/peanuts-ondevice/stage" \
+            -PnxApp=peanuts \
+            -PnxAppId=peanutstest \
+            -PnxLabel="Peanuts Pokémon Test" \
+            -PnxGames=0100554023408000,010034D02340E000
+
+      - name: Verify APK
+        run: |
+          test -s android/app/out/nxnative-android-peanuts.apk
+          ls -lh android/app/out/nxnative-android-peanuts.apk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: peanuts-pokemon-android-test-apk
+          path: android/app/out/nxnative-android-peanuts.apk
+          if-no-files-found: error
+          retention-days: 7
