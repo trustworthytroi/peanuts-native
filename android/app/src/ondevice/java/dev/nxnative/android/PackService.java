@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -1151,6 +1152,10 @@ public final class PackService extends Service {
                 String empty = emptySplit(j, split);
                 if (empty != null) return empty;
                 // PEANUTS end
+                // A provisional all-runtime profile has no shader keys until the capture boot. Promote the
+                // captured split's tables into its writable app profile before vk_android_build reads GAME:
+                // otherwise its profile map is empty, so it translates zero of the shaders the split found.
+                if (!checking) promoteBootstrapRuntimeProfile(j, split);
                 String bad = j.tryAnyway() ? null : splitMatchesProfile(j, split);
                 if (bad != null) return bad;
                 tool = engine.simulated() ? "dm/gfx/tools/vk_android_build.py" : "dm/peanuts/reuse/shader_reuse.py";   // PEANUTS: vk_android_build.py run by a wrapper that keeps the older library's shaders whose translation is the same (issue #120)
@@ -1509,6 +1514,30 @@ public final class PackService extends Service {
         failure = PrepareText.shadersDiffer(j.name(), ver, differs + ".\n" + log);
         return "the dump's shaders are not the ones this app knows for " + j.name() + " (" + Profile.versionName(j.version()) + ", " + have.getName()
                 + " differs). The dump may be incomplete or modified: dump the game again, then Retry";
+    }
+
+    // PEANUTS: the first capture of a provisional all-runtime game creates the shader tables on device.
+    // Keep them beside game.tsv so shader_reuse.py / vk_android_build.py use the keys and locations
+    // produced by this exact split, rather than the provisional profile's intentionally empty map.
+    private void promoteBootstrapRuntimeProfile(Job j, File split) throws IOException {
+        File profile = new File(PackNative.repo(), "dm/games/" + j.titleId());
+        File profileMap = new File(profile, "shader_map.tsv");
+        File foundMap = new File(split, "shader_map.tsv");
+        if (!dev.peanuts.build.RuntimeShaderMap.bootstrapHasCaptured(profileMap, foundMap)) return;
+        String[] tables = {"shader_map.tsv", "shader_facts.tsv", "shader_pairs.tsv", "pso_pairs.tsv"};
+        for (String name : tables) {
+            File source = new File(split, name);
+            if (!source.isFile()) throw new IOException("Runtime shader capture made no " + name + " for " + j.name());
+            File target = new File(profile, name);
+            File temp = new File(profile, name + ".runtime.tmp");
+            Files.copy(source.toPath(), temp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        Log.i(TAG, "runtime shaders: promoted " + ShaderLibs.mapKeys(profileMap).size() + " captured shader rows into the bootstrap profile");
     }
 
     // PEANUTS begin: a profile whose every shader is a GLSLC run-time capture (RuntimeShaderMap.allRuntime); false when its map does not read
