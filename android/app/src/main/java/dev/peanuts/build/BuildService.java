@@ -1151,12 +1151,24 @@ public final class BuildService extends Service {
             bootstrap = RuntimeShaders.bootstrap(this, r.titleId);
         } catch (IOException e) { log("runtime shaders: cannot tell whether " + name + " compiles shaders at run time (" + e.getMessage() + "); no capture"); return pack; }   // an APK without this title's profile: as before the detector, the build goes on
         if (!runtime) { log("runtime shaders: " + need + " missing from the pack of " + name + ", but the title compiles none at run time: nothing to capture"); return pack; }
-        need = Math.max(need, RuntimeShaders.missingInPack(this, r.titleId, pack));
+        int inPack = RuntimeShaders.missingInPack(this, r.titleId, pack);
+        boolean captureComplete = bootstrap && RuntimeShaderCaptureState.complete(RuntimeShaders.captureDir(work), pack, r.titleId,
+                dev.nxnative.android.BuildConfig.VERSION_NAME, dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN);
+        if (captureComplete && inPack <= 0) {
+            log("runtime shaders: the complete bootstrap capture is already in this pack; reusing it");
+            return pack;
+        }
+        need = Math.max(need, inPack);
+        if (bootstrap) need = Math.max(need, RuntimeShaders.bootstrapMinimum(this, r.titleId));
         if (need <= 0) return pack;
         log("runtime shaders: " + need + " missing from the pack of " + name + ": capturing");
         int before = RuntimeShaders.captured(RuntimeShaders.captureDir(work));   // captures an earlier build already made
         boolean enough = new RuntimeShaders(this).capture(r.titleId, work, dump, pack, need, (pct, detail) -> progress("prepare", percent.at(BuildPercent.CAPTURE, pct / 100.0, SystemClock.elapsedRealtime()), detail), () -> cancelled);
         if (cancelled) throw new IOException("Build cancelled.");
+        if (bootstrap && !enough) {
+            int have = RuntimeShaders.captured(RuntimeShaders.captureDir(work));
+            throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup did not complete its scripted capture window (%d of %d minimum shaders were collected). ", have, need) + Prepare.RETRY_SHARE);
+        }
         if (!enough) {
             int have = RuntimeShaders.captured(RuntimeShaders.captureDir(work));
             if (have == 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped before it got any of the %,d shaders it needs. ", need) + Prepare.RETRY_SHARE);
@@ -1168,7 +1180,13 @@ public final class BuildService extends Service {
         int left = RuntimeShaders.missing(jobFile);
         int runtimeLeft = RuntimeShaders.missingInPack(this, r.titleId, rebuilt);
         if (runtimeLeft > 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", runtimeLeft) + Prepare.RETRY_SHARE);
-        if (bootstrap) log("runtime shaders: bootstrap capture collected " + RuntimeShaders.captured(RuntimeShaders.captureDir(work)) + " GLSLC outputs; later scenes may compile more shaders during play");
+        if (bootstrap) {
+            int captured = RuntimeShaders.captured(RuntimeShaders.captureDir(work));
+            RuntimeShaderCaptureState.markComplete(RuntimeShaders.captureDir(work), rebuilt, r.titleId,
+                    dev.nxnative.android.BuildConfig.VERSION_NAME, dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN,
+                    RuntimeShaders.bootstrapMinimum(this, r.titleId));
+            log("runtime shaders: complete scripted capture collected " + captured + " GLSLC outputs; gameplay coverage depends on the scenes reached by the capture inputs");
+        }
         // Shaders still missing after the capture: when the capture made a difference (fewer missing), or its captures were already there from an earlier
         // build, the rest are not run-time shaders (no game run makes them, as Mario Kart 8 Deluxe's 135 of another version): the pack is kept, with a log
         // line, instead of asking for a Build again that could never get further. Only a capture that changed nothing on its first try is an error.
