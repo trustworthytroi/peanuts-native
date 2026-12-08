@@ -34,7 +34,6 @@ final class RuntimeShaderCaptureState {
     static void markProcess(File captureDir, int pid) throws IOException {
         if (pid <= 0) throw new IOException("Invalid shader-capture process ID.");
         writeState(captureDir, PROCESS_FILE, Integer.toString(pid));
-        setForeground(captureDir, true);
     }
 
     /** PID of the exact capture activity, or 0 when it has not started. */
