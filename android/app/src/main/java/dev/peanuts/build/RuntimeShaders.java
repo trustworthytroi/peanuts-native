@@ -77,6 +77,10 @@ final class RuntimeShaders {
         return RuntimeShaderMap.compilesAtRunTime(Kits.tables(c, titleId), titleId);
     }
 
+    static boolean bootstrap(Context c, String titleId) throws IOException {
+        return RuntimeShaderMap.bootstrap(Kits.tables(c, titleId), titleId);
+    }
+
     static int missingInPack(Context c, String titleId, File pack) throws IOException {
         File library = new File(pack, "shaders/v-" + dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN + "/dmsh_vk.lib");
         return RuntimeShaderMap.missing(Kits.tables(c, titleId), titleId, library);
@@ -101,6 +105,7 @@ final class RuntimeShaders {
      */
     boolean capture(String titleId, File work, File game, File pack, int need, Prepare.Progress p, java.util.function.BooleanSupplier cancelled) throws IOException {
         File dir = captureDir(work);
+        boolean bootstrap = bootstrap(c, titleId);
         if (captured(dir) >= need) return true;
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Finishing graphics setup could not make its folder. " + Prepare.RETRY_SHARE + "\n" + dir);
         // A game already running (the player's, perhaps another title) would count as this capture's start, and endGame() would then end it, unsaved
@@ -134,7 +139,10 @@ final class RuntimeShaders {
         }
         File error = ShaderCapture.error(dir);
         if (error.isFile()) throw new IOException("Finishing graphics setup stopped. " + Prepare.RETRY_SHARE + "\n" + new String(Files.readAllBytes(error.toPath()), StandardCharsets.UTF_8));
-        return captured(dir) >= need;
+        int have = captured(dir);
+        // A new bootstrap profile does not yet know the exact runtime shader count. The bounded capture window
+        // gathers the game's boot/menu outputs; any real output is enough to proceed to a playable first pack.
+        return bootstrap ? have > 0 : have >= need;
     }
 
     /** Points the packer's tools at the capture folder and sets the job back to its split step, so Prepare resumes it from there */
