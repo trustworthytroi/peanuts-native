@@ -24,7 +24,7 @@ import java.util.List;
  * phone, inside Build, after Prepare:
  * <ol>
  * <li>the non-exported GameActivity starts in internal preparation mode, with an opaque progress screen, isolated save data, no input, sound or companion;</li>
- * <li>its boot is watched until the folder holds the missing count of .glslc files (or {@link #CAPTURE_MS} pass), then the ":game" process is ended;</li>
+ * <li>ordinary profiles stop once their missing count is captured; bootstrap profiles keep the scripted game running for the full bounded window, allowing later scenes to compile shaders before the ":game" process is ended;</li>
  * <li>&lt;work&gt;/ondevice/env.txt gets the same line for the packer's tools (PackService reads it; shader_split.py reads DM_GLSLC_CAPTURE), the job's split, shaders
  *     and pack steps are set back to pending, and Prepare resumes it: the split finds the captured outputs, the shaders step keeps the library's translated shaders
  *     (DMSH_VK_DELTA_FROM) and translates the new ones, the pack is written again.</li>
@@ -104,7 +104,7 @@ final class RuntimeShaders {
     }
 
     /**
-     * Captures the game's run-time shaders when the capture folder holds fewer than {@code need}; returns true when the folder has enough afterwards.
+     * Captures the game's run-time shaders. Ordinary profiles stop at {@code need}; bootstrap profiles require the full timed capture window and a validated completion marker.
      * {@code game} and {@code pack} are the prepared input and pack; {@code cancelled} ends the wait early.
      */
     boolean capture(String titleId, File work, File game, File pack, int need, Prepare.Progress p, java.util.function.BooleanSupplier cancelled) throws IOException {
