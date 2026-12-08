@@ -10,6 +10,7 @@ on:
       - "android/app/src/**"
       - "scripts/pack_android.py"
       - "peanuts/tests/test_runtime_shader_map.py"
+      - "peanuts/tests/test_runtime_profile_overlay.py"
   workflow_dispatch:
 
 permissions:
@@ -89,6 +90,9 @@ jobs:
 
       - name: Test runtime shader detection and bootstrap
         run: python3 peanuts/tests/test_runtime_shader_map.py
+
+      - name: Test captured runtime shader profile overlay
+        run: python3 peanuts/tests/test_runtime_profile_overlay.py
 
       - name: Build the native on-device packer stage
         run: zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/peanuts-ondevice"
