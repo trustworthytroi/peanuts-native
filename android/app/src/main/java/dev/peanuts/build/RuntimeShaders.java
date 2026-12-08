@@ -182,6 +182,7 @@ final class RuntimeShaders {
                     detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need);
                 }
                 p.on(pct, detail);
+            }
         } finally {
             endGame(dir);   // also on cancellation, a start failure or timeout
         }
