@@ -101,11 +101,6 @@ final class RuntimeShaders {
     static File captureDir(File work) { return new File(work, "glslc_capture"); }
 
     private static void captureProgress(File dir, Prepare.Progress progress, int percent, String detail) {
-        try {
-            RuntimeShaderCaptureState.writeProgress(dir, percent, detail);
-        } catch (IOException e) {
-            Log.w(TAG, "capture: could not publish on-screen progress: " + e.getMessage());
-        }
         progress.on(percent, detail);
     }
 
