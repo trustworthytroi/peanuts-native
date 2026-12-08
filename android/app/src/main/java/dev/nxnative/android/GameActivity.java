@@ -1210,7 +1210,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             input = Native.hasInput();
             started = true;
             dev.peanuts.build.ShaderCapture.started(this);   // PEANUTS: exact :game PID for the Build's GLSLC capture watcher
-            dev.peanuts.build.ShaderCapture.foreground(this, true);
+            dev.peanuts.build.ShaderCapture.foreground(this, resumedNow);
             hostSetup();
             overlay.setText(name + ": starting. Log: " + log);
             ui.postDelayed(this::tail, 500);
