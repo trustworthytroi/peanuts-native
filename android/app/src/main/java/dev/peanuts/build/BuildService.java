@@ -1122,7 +1122,10 @@ public final class BuildService extends Service {
         Prepare p = new Prepare(this).weigh(percent);
         prepare = p;
         try {
-            File dir = r.buildDestination == null ? null : destination(r);
+            // Use the same resolved destination as import and the pre-build free-space check.
+            // buildDestination is only an explicit per-request override; null still means the saved
+            // Library build folder (PeanutsPrefs.buildGameDir), not the app's private packs directory.
+            File dir = destination(r);
             File pack = dir == null ? null : new File(dir, "pack");
             return p.run(dump, r.titleId, pack, buildAnyway, (pct, detail) -> progress("prepare", pct, detail));
         } finally {
