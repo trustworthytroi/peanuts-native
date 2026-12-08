@@ -1166,7 +1166,16 @@ public final class BuildService extends Service {
         if (need <= 0) return pack;
         log("runtime shaders: " + need + " missing from the pack of " + name + ": capturing");
         int before = RuntimeShaders.captured(RuntimeShaders.captureDir(work));   // captures an earlier build already made
-        boolean enough = new RuntimeShaders(this).capture(r.titleId, work, dump, pack, need, (pct, detail) -> progress("prepare", percent.at(BuildPercent.CAPTURE, pct / 100.0, SystemClock.elapsedRealtime()), detail), () -> cancelled);
+        boolean enough = new RuntimeShaders(this).capture(r.titleId, work, dump, pack, need, (pct, detail) -> {
+            int overall = percent.at(BuildPercent.CAPTURE, pct / 100.0, SystemClock.elapsedRealtime());
+            // The capture cover reads the same percentage and detail sent to the Build notification.
+            try {
+                RuntimeShaderCaptureState.writeProgress(RuntimeShaders.captureDir(work), overall, detail);
+            } catch (IOException e) {
+                Log.w(TAG, "capture: could not publish on-screen progress: " + e.getMessage());
+            }
+            progress("prepare", overall, detail);
+        }, () -> cancelled);
         if (cancelled) throw new IOException("Build cancelled.");
         if (bootstrap && !enough) {
             int have = RuntimeShaders.captured(RuntimeShaders.captureDir(work));
