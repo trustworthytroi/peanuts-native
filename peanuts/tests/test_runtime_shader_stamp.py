@@ -123,8 +123,8 @@ class RuntimeShaderStampTests(unittest.TestCase):
         capture.mkdir(parents=True)
         self.assertEqual(self.run_capture_state(capture, capture, "mark-pid"), "true")
         self.assertEqual(self.run_capture_state(capture, capture, "check"), "false")
-        self.assertEqual(self.run_capture_state(capture, capture, "foreground", version="true"), "true")
-        self.assertEqual(self.run_capture_state(capture, capture, "foreground", version="false"), "false")
+        self.assertEqual(self.run_capture_state(capture, capture, "foreground", title="true"), "true")
+        self.assertEqual(self.run_capture_state(capture, capture, "foreground", title="false"), "false")
         self.assertEqual(self.run_capture_state(capture, capture, "foreground", version="true"), "true")
         self.assertEqual(self.run_capture_state(capture, capture, "clear-pid"), "false")
 
