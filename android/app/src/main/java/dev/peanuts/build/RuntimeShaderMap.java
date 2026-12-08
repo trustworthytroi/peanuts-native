@@ -90,14 +90,18 @@ public final class RuntimeShaderMap {
     /** Check the pack itself: an adopted job may have lost its shaders_missing count (issue #81). Reads only the library's entry table. */
     static int missing(InputStream tools, String titleId, File library) throws IOException {
         RuntimeInfo info = readInfo(tools, titleId);
-        // Bootstrap runs the bounded capture boot while the library is empty. Once at least one
-        // captured shader has translated into a module, the first pack can proceed.
-        if (info.bootstrap > 0) return libraryModules(titleId, library) > 0 ? 0 : info.bootstrap;
+        // A bootstrap count is a minimum, not a completion signal: an early capture may have
+        // produced a menu shader while later scenes still need their own runtime outputs.
+        if (info.bootstrap > 0) return Math.max(0, info.bootstrap - libraryModules(titleId, library));
         return missingKeys(info.runtimeKeys, titleId, library);
     }
 
     static boolean bootstrap(InputStream tools, String titleId) throws IOException {
         return readInfo(tools, titleId).bootstrap > 0;
+    }
+
+    static int bootstrapMinimum(InputStream tools, String titleId) throws IOException {
+        return readInfo(tools, titleId).bootstrap;
     }
 
     /** A first build may lack only boot-generated outputs; every file-based key must still be present. Null preserves normal failure handling. */
