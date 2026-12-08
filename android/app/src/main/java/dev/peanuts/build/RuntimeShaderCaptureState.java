@@ -41,8 +41,12 @@ final class RuntimeShaderCaptureState {
             int current = captured(captureDir);
             if (current < recorded || current < required) return false;
 
-            String expected = marker.get("pack_sha256");
-            return expected != null && expected.equals(sha256(new File(pack, "pack.tsv")));
+            String expectedPack = marker.get("pack_sha256");
+            String expectedLibrary = marker.get("library_sha256");
+            File library = new File(pack, "shaders/v-" + chain + "/dmsh_vk.lib");
+            return expectedPack != null && expectedLibrary != null
+                    && expectedPack.equals(sha256(new File(pack, "pack.tsv")))
+                    && expectedLibrary.equals(sha256(library));
         } catch (IOException | RuntimeException e) {
             return false;
         }
@@ -62,13 +66,15 @@ final class RuntimeShaderCaptureState {
             throw new IOException("Runtime shader capture has only " + have + " of " + required + " required outputs.");
         }
         String packHash = sha256(new File(pack, "pack.tsv"));
+        String libraryHash = sha256(new File(pack, "shaders/v-" + chain + "/dmsh_vk.lib"));
         String text = "format\t" + FORMAT + "\n"
                 + "title_id\t" + titleId.toUpperCase(java.util.Locale.ROOT) + "\n"
                 + "app_version\t" + appVersion + "\n"
                 + "vk_chain\t" + chain + "\n"
                 + "captured\t" + have + "\n"
                 + "required\t" + required + "\n"
-                + "pack_sha256\t" + packHash + "\n";
+                + "pack_sha256\t" + packHash + "\n"
+                + "library_sha256\t" + libraryHash + "\n";
 
         Files.createDirectories(captureDir.toPath());
         File target = new File(captureDir, FILE);
