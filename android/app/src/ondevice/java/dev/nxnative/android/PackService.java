@@ -1402,10 +1402,18 @@ public final class PackService extends Service {
             failure = PrepareText.toolStopped(Job.STEP_TEXT[i], code, why, log.getPath());
             return s + " stopped with code " + code + (why != null ? ": " + why.replaceFirst("^\\[RED\\] ", "") : "") + " (log: " + log + ")";
         }
-        if (s.equals("pack") && !checking) {   // PEANUTS: the marker of a library with kept shaders goes into the pack with it (CheckDue.copyMarker, review M3)
+        if (s.equals("pack") && !checking) {   // PEANUTS: copy shader verification metadata into the completed pack
             String lv = "v-" + BuildConfig.NX_DMSH_VK_CHAIN + "/" + dev.peanuts.build.ShaderUpgrade.LIB;
             int n = dev.peanuts.build.CheckDue.copyMarker(new File(j.shaderCache(), lv), new File(pack, "shaders/" + lv));
             if (n > 0) stepLog(j, "pack: the shaders' unchecked marker (" + n + " library id" + (n == 1 ? "" : "s") + ") is in the build beside them until their full check passes");
+            if (runtimeProfileRoot != null) {
+                Profile profile = Profile.of(j.titleId());
+                if (profile == null) throw new IOException("The runtime shader pack has no matching APK profile.");
+                RuntimeShaderStamp.write(pack, j.titleId(), profile.shaderInputs);
+                stepLog(j, "pack: recorded captured GLSLC shader inputs for the matching base profile");
+            } else {
+                Files.deleteIfExists(new File(pack, RuntimeShaderStamp.FILE).toPath());
+            }
         }
         if (s.equals("split")) {
             Outputs.finish(split);   // every output synced, then the marker: a reboot after the step is recorded done cannot leave cut tables accepted in split/
