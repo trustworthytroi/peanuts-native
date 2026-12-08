@@ -3,6 +3,8 @@ package dev.peanuts.build;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -76,24 +78,72 @@ public final class ShaderCapture {
     /** Keep the rendering surface alive underneath an opaque preparation screen. */
     public static void cover(Activity a, FrameLayout root) {
         if (!active(a)) return;
+        File progressDir = new File(a.getIntent().getStringExtra(DIR));
+        float density = a.getResources().getDisplayMetrics().density;
+        int pad = Math.round(24 * density);
+
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
+        box.setPadding(pad, pad, pad, pad);
         box.setBackgroundColor(0xff101714);
         box.setClickable(true);
-        box.addView(new ProgressBar(a));
-        TextView text = new TextView(a);
-        text.setText("Finishing graphics setup\n\nThis step finishes automatically. If you switch apps, capture pauses and resumes when you return.");
-        text.setGravity(Gravity.CENTER);
-        text.setTextColor(Color.WHITE);
-        text.setTextSize(20);
-        int pad = Math.round(24 * a.getResources().getDisplayMetrics().density);
-        text.setPadding(pad, pad, pad, pad);
-        box.addView(text);
+
+        TextView heading = new TextView(a);
+        heading.setText("Finishing graphics setup");
+        heading.setGravity(Gravity.CENTER);
+        heading.setTextColor(Color.WHITE);
+        heading.setTextSize(22);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        box.addView(heading, new LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        ProgressBar progress = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(false);
+        progress.setMax(100);
+        progress.setProgress(0);
+        LinearLayout.LayoutParams progressLayout = new LinearLayout.LayoutParams(-1, Math.max(8, Math.round(8 * density)));
+        progressLayout.setMargins(0, Math.round(24 * density), 0, Math.round(10 * density));
+        box.addView(progress, progressLayout);
+
+        TextView detail = new TextView(a);
+        detail.setText("Waiting for shader capture to start…");
+        detail.setGravity(Gravity.CENTER);
+        detail.setTextColor(0xffd0d5dc);
+        detail.setTextSize(17);
+        box.addView(detail, new LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView instruction = new TextView(a);
+        instruction.setText("This step finishes automatically.\\n\\nStay on this Screen until it's Complete");
+        instruction.setGravity(Gravity.CENTER);
+        instruction.setTextColor(Color.WHITE);
+        instruction.setTextSize(17);
+        LinearLayout.LayoutParams instructionLayout = new LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT);
+        instructionLayout.setMargins(0, Math.round(22 * density), 0, Math.round(18 * density));
+        box.addView(instruction, instructionLayout);
+
         Button cancel = new Button(a);
         cancel.setText("Cancel");
         cancel.setOnClickListener(v -> cancel(a));
         box.addView(cancel, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        Handler ui = new Handler(Looper.getMainLooper());
+        Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            if (!box.isAttachedToWindow()) return;
+            String[] snapshot = RuntimeShaderCaptureState.readProgress(progressDir);
+            if (snapshot != null) {
+                try {
+                    int percent = Integer.parseInt(snapshot[0]);
+                    progress.setProgress(percent);
+                    detail.setText(snapshot[1] + " · " + percent + "%");
+                } catch (NumberFormatException ignored) { }
+            }
+            ui.postDelayed(refresh[0], 350);
+        };
+        box.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(android.view.View view) { ui.post(refresh[0]); }
+            @Override public void onViewDetachedFromWindow(android.view.View view) { ui.removeCallbacks(refresh[0]); }
+        });
         root.addView(box, new FrameLayout.LayoutParams(-1, -1));
     }
 
