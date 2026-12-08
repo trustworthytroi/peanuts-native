@@ -47,7 +47,13 @@ public final class RuntimeShaderCaptureStateTestRunner {
         File capture = new File(args[0]);
         File pack = new File(args[1]);
         String action = args[2];
-        if ("mark".equals(action)) {
+        if ("write-progress".equals(action)) {
+            RuntimeShaderCaptureState.writeProgress(capture, Integer.parseInt(args[3]), args[4]);
+            System.out.println("WRITTEN");
+        } else if ("read-progress".equals(action)) {
+            String[] progress = RuntimeShaderCaptureState.readProgress(capture);
+            System.out.println(progress == null ? "NONE" : progress[0] + "\\t" + progress[1]);
+        } else if ("mark".equals(action)) {
             RuntimeShaderCaptureState.markComplete(capture, pack, args[3], args[4], args[5], Integer.parseInt(args[6]));
             System.out.println("WRITTEN");
         } else if ("mark-pid".equals(action)) {
@@ -117,6 +123,19 @@ class RuntimeShaderStampTests(unittest.TestCase):
         if action == "mark":
             args.append(str(required))
         return subprocess.run(args, check=True, capture_output=True, text=True).stdout.strip()
+
+    def test_capture_progress_snapshot_round_trips(self):
+        capture = self.base / "capture-progress-state"
+        capture.mkdir(parents=True)
+        command = ["java", "-cp", str(self.classes), "dev.peanuts.build.RuntimeShaderCaptureStateTestRunner",
+                   str(capture), str(capture), "write-progress", "82",
+                   "2 shaders captured · 148 of 180 seconds"]
+        written = subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(written, "WRITTEN")
+
+        command[2] = "read-progress"
+        snapshot = subprocess.run(command[:4], check=True, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(snapshot, "82\\t2 shaders captured · 148 of 180 seconds")
 
     def test_capture_process_pid_and_background_state(self):
         capture = self.base / "capture-process-state"
