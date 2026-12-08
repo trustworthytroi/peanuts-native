@@ -29,13 +29,13 @@ import java.util.List;
  *     and pack steps are set back to pending, and Prepare resumes it: the split finds the captured outputs, the shaders step keeps the library's translated shaders
  *     (DMSH_VK_DELTA_FROM) and translates the new ones, the pack is written again.</li>
  * </ol>
- * The whole step is skipped when nothing is missing, or when the capture folder already holds enough files (a second Build only re-runs the job).
+ * A bootstrap capture is reused only when its completion marker still matches the app, game pack and Vulkan shader chain.
  */
 final class RuntimeShaders {
     private static final String TAG = Prepare.TAG;
     private static final String ENV = "DM_GLSLC_CAPTURE";
-    /** How long the game may run for its boot-time compiles (they come within seconds of the first frame) */
-    private static final long CAPTURE_MS = 150_000;
+    /** A scripted bootstrap run must continue beyond the first shaders so its inputs can reach title and gameplay scenes. */
+    private static final long CAPTURE_MS = 180_000;
     private static final long START_MS = 90_000;
 
     private final Context c;
@@ -81,6 +81,10 @@ final class RuntimeShaders {
         return RuntimeShaderMap.bootstrap(Kits.tables(c, titleId), titleId);
     }
 
+    static int bootstrapMinimum(Context c, String titleId) throws IOException {
+        return RuntimeShaderMap.bootstrapMinimum(Kits.tables(c, titleId), titleId);
+    }
+
     static int missingInPack(Context c, String titleId, File pack) throws IOException {
         File library = new File(pack, "shaders/v-" + dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN + "/dmsh_vk.lib");
         return RuntimeShaderMap.missing(Kits.tables(c, titleId), titleId, library);
@@ -106,7 +110,10 @@ final class RuntimeShaders {
     boolean capture(String titleId, File work, File game, File pack, int need, Prepare.Progress p, java.util.function.BooleanSupplier cancelled) throws IOException {
         File dir = captureDir(work);
         boolean bootstrap = bootstrap(c, titleId);
-        if (captured(dir) >= need) return true;
+        if (bootstrap) {
+            if (RuntimeShaderCaptureState.complete(dir, pack, titleId, dev.nxnative.android.BuildConfig.VERSION_NAME,
+                    dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN)) return true;
+        } else if (captured(dir) >= need) return true;
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Finishing graphics setup could not make its folder. " + Prepare.RETRY_SHARE + "\n" + dir);
         // A game already running (the player's, perhaps another title) would count as this capture's start, and endGame() would then end it, unsaved
         if (gameAlive()) throw new IOException("Finishing graphics setup needs the game to start, and a game is running. Close it, then tap Retry.");
@@ -121,18 +128,29 @@ final class RuntimeShaders {
                 throw new IOException("Android did not let graphics setup start. Open the app and tap Retry.", e);
             }
             long t0 = SystemClock.elapsedRealtime();
-            boolean seen = false;
+            boolean seen = false, windowEnded = false;
             while (!cancelled.getAsBoolean()) {
                 SystemClock.sleep(1000);
                 int have = captured(dir);
                 boolean alive = gameAlive();
                 seen |= alive;
-                if (have >= need) { p.on(100, "Finishing graphics setup"); break; }
-                long t = SystemClock.elapsedRealtime() - t0;
+                long elapsed = SystemClock.elapsedRealtime() - t0;
+                if (!bootstrap && have >= need) { p.on(100, "Finishing graphics setup"); break; }
                 if (seen && !alive) { Log.w(TAG, "capture: the game ended with " + have + " of " + need); break; }
-                if (!seen && t > START_MS) throw new IOException("Finishing graphics setup could not start the game. " + Prepare.RETRY_SHARE);
-                if (t > CAPTURE_MS) { Log.w(TAG, "capture: " + have + " of " + need + " after " + t / 1000 + " s"); break; }
-                p.on((int) Math.min(95, 5 + have * 90L / Math.max(1, need)), String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need));
+                if (!seen && elapsed > START_MS) throw new IOException("Finishing graphics setup could not start the game. " + Prepare.RETRY_SHARE);
+                if (elapsed > CAPTURE_MS) {
+                    windowEnded = true;
+                    Log.i(TAG, "capture: bootstrap window ended with " + have + " GLSLC outputs after " + elapsed / 1000 + " s");
+                    p.on(100, "Finishing graphics setup");
+                    break;
+                }
+                int pct = bootstrap
+                        ? (int) Math.min(95, 5 + elapsed * 90L / CAPTURE_MS)
+                        : (int) Math.min(95, 5 + have * 90L / Math.max(1, need));
+                String detail = bootstrap
+                        ? String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d shaders captured · %d of %d seconds", have, elapsed / 1000, CAPTURE_MS / 1000)
+                        : String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need);
+                p.on(pct, detail);
             }
         } finally {
             endGame();   // also on cancellation, a start failure or timeout
@@ -140,9 +158,17 @@ final class RuntimeShaders {
         File error = ShaderCapture.error(dir);
         if (error.isFile()) throw new IOException("Finishing graphics setup stopped. " + Prepare.RETRY_SHARE + "\n" + new String(Files.readAllBytes(error.toPath()), StandardCharsets.UTF_8));
         int have = captured(dir);
-        // A new bootstrap profile does not yet know the exact runtime shader count. The bounded capture window
-        // gathers the game's boot/menu outputs; any real output is enough to proceed to a playable first pack.
-        return bootstrap ? have > 0 : have >= need;
+        if (bootstrap) {
+            // Do not treat the first one or two outputs as complete. The bootstrap minimum only lets the
+            // empty first pass be built; completion requires the entire scripted capture window.
+            if (windowEnded && !cancelled.getAsBoolean() && have >= need) {
+                RuntimeShaderCaptureState.markComplete(dir, pack, titleId, dev.nxnative.android.BuildConfig.VERSION_NAME,
+                        dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN, need);
+            }
+            return RuntimeShaderCaptureState.complete(dir, pack, titleId, dev.nxnative.android.BuildConfig.VERSION_NAME,
+                    dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN);
+        }
+        return have >= need;
     }
 
     /** Points the packer's tools at the capture folder and sets the job back to its split step, so Prepare resumes it from there */
