@@ -7,6 +7,8 @@ on:
       - "dm/games/0100554023408000/**"
       - "dm/games/010034D02340E000/**"
       - ".github/workflows/pokemon-android-test.yml"
+      - "android/app/src/**"
+      - "peanuts/tests/test_runtime_shader_map.py"
   workflow_dispatch:
 
 permissions:
@@ -83,6 +85,9 @@ jobs:
                   )
               print(f"Profile OK: {title_id} — {expected_name}")
           PY
+
+      - name: Test runtime shader detection and bootstrap
+        run: python3 peanuts/tests/test_runtime_shader_map.py
 
       - name: Build the native on-device packer stage
         run: zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/peanuts-ondevice"
