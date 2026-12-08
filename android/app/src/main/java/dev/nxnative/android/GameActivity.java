@@ -1209,6 +1209,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (sceneNote != null) Native.note(sceneNote);
             input = Native.hasInput();
             started = true;
+            dev.peanuts.build.ShaderCapture.started(this);   // PEANUTS: exact :game PID for the Build's GLSLC capture watcher
+            dev.peanuts.build.ShaderCapture.foreground(this, true);
             hostSetup();
             overlay.setText(name + ": starting. Log: " + log);
             ui.postDelayed(this::tail, 500);
@@ -1855,6 +1857,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override protected void onResume() {
         super.onResume();
         resumedNow = true;   // also before the start: start() can come after the first onResume (the readiness check), and hostSetup() then starts the sensors
+        dev.peanuts.build.ShaderCapture.foreground(this, true);   // PEANUTS: resume the bootstrap capture's active-time clock
         if (!started) return;
         Native.lifecycle(3);
         rotationWatch.resume();   // PEANUTS: told again, then every turn while resumed (#811: a half turn between the landscape sides changes no configuration)
@@ -1862,6 +1865,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     private boolean resumedNow;
     @Override protected void onPause() {
+        dev.peanuts.build.ShaderCapture.foreground(this, false);   // PEANUTS: pause capture time while Android suspends the renderer in background
         runningDisplayMode.clear(this);   // PEANUTS: a background activity keeps no display request
         resumedNow = false;
         rotationWatch.pause();   // PEANUTS: #811
