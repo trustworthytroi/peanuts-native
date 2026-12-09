@@ -132,6 +132,18 @@ class RuntimeProfileOverlayTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("non-runtime shader row", result.stderr)
 
+    def test_rejects_static_rows_in_the_shipped_bootstrap_profile(self):
+        profile, split, work = self.fixture("static-source-profile")
+        self.write_split_tables(split)
+        (profile / "shader_map.tsv").write_text(
+            "package\\tindex\\tstage\\tdm_ctl_sha16\\tsource\\n"
+            "vs_static.bin\\t0\\tvertex\\t3333333333333333\\t/romfs/static.bin\\n",
+            encoding="utf-8",
+        )
+        result = self.call_prepare(profile, split, work)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("non-runtime shader row", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
