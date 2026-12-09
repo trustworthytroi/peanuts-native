@@ -234,21 +234,24 @@ final class RuntimeShaders {
         return false;
     }
 
-    /** Ends the ":game" process (the game and its activity: GameActivity runs in it), as the system does when a game is swiped away */
+    /** Ends only the exact :game process that registered this capture's PID and start time. */
     private void endGame(File dir) {
-        // The PID marker identifies only the GameActivity launched for this capture.
+        int pid = RuntimeShaderCaptureState.activeProcessId(dir);
+        if (pid <= 0) {
+            // The process already ended, or the PID was reused. Do not rewrite another run's exit
+            // record and never fall back to killing an arbitrary process with the same process name.
+            RuntimeShaderCaptureState.clearProcess(dir);
+            return;
+        }
         File rec = new File(c.getFilesDir(), "last-exit.txt");
         if (rec.isFile()) {
-            try { Files.write(rec.toPath(), "state=stopped\n".getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND); } catch (IOException e) { Log.w(TAG, "capture: exit record " + e); }
+            try {
+                Files.write(rec.toPath(), "state=stopped\n".getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
+            } catch (IOException e) {
+                Log.w(TAG, "capture: exit record " + e);
+            }
         }
-        int pid = RuntimeShaderCaptureState.processId(dir);
-        if (pid > 0 && new File("/proc/" + pid).isDirectory()) android.os.Process.killProcess(pid);
-        else {
-            ActivityManager am = c.getSystemService(ActivityManager.class);
-            List<ActivityManager.RunningAppProcessInfo> l = am == null ? null : am.getRunningAppProcesses();
-            if (l != null) for (ActivityManager.RunningAppProcessInfo p : l)
-                if (p.processName != null && p.processName.equals(c.getPackageName() + ":game")) android.os.Process.killProcess(p.pid);
-        }
+        android.os.Process.killProcess(pid);
         SystemClock.sleep(1500);
         RuntimeShaderCaptureState.clearProcess(dir);
     }
