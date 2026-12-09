@@ -247,8 +247,17 @@ public final class RuntimeShaderMapTest {
         self.assertLessEqual(set(flagged), {'010021C000B6A000', '0100CAC01C2E4000', '0100F8D01A06E000'})   # The Binding of Isaac: Afterbirth+ once its profile is in, Power Rangers: Rita's Rewind (#1209) and ASTLIBRA Revision (#896): every shader a run-time capture
     def test_packer_allows_only_explicit_runtime_bootstrap_with_empty_map(self):
         source = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')
-        self.assertIn("bootstrap = g.get('runtime_shader_bootstrap', '0')", source)
-        self.assertIn("and not bootstrap_profile:", source)
+        self.assertIn("bootstrap_count = int(g.get('runtime_shader_bootstrap', '0'))", source)
+        self.assertIn("if not 0 <= bootstrap_count <= 64:", source)
+        self.assertIn("bootstrap_profile = bootstrap_count > 0", source)
+
+    def test_existing_runtime_capture_limits_are_preserved(self):
+        source = (REPO / 'android/app/src/main/java/dev/peanuts/build/RuntimeShaders.java').read_text(encoding='utf-8')
+        self.assertIn("private static final long CAPTURE_MS = 150_000;", source)
+        self.assertIn("private static final long START_MS = 30_000;", source)
+        self.assertIn("private static final long BOOTSTRAP_CAPTURE_MS = 180_000;", source)
+        self.assertIn("private static final long BOOTSTRAP_START_MS = 90_000;", source)
+        self.assertIn("if (!bootstrap && wallElapsed > CAPTURE_MS)", source)
 
     def test_runtime_shader_bootstrap_profile(self):
         title = '0100554023408000'
