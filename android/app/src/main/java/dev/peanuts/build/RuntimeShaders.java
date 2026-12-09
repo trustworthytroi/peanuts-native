@@ -34,10 +34,13 @@ import java.util.List;
 final class RuntimeShaders {
     private static final String TAG = Prepare.TAG;
     private static final String ENV = "DM_GLSLC_CAPTURE";
-    /** A scripted bootstrap run must continue beyond the first shaders so its inputs can reach title and gameplay scenes. */
-    private static final long CAPTURE_MS = 180_000;
-    private static final long START_MS = 90_000;
-    /** A temporarily backgrounded capture may resume when the player returns; a forgotten task eventually fails clearly. */
+    /** Existing runtime profiles keep their original timeout and startup allowance. */
+    private static final long CAPTURE_MS = 150_000;
+    private static final long START_MS = 30_000;
+    /** An empty-map bootstrap needs a longer first start and a complete scripted scene window. */
+    private static final long BOOTSTRAP_CAPTURE_MS = 180_000;
+    private static final long BOOTSTRAP_START_MS = 90_000;
+    /** A temporarily backgrounded bootstrap may resume when the player returns; a forgotten task eventually fails clearly. */
     private static final long PAUSE_LIMIT_MS = 10 * 60_000;
 
     private final Context c;
@@ -150,7 +153,8 @@ final class RuntimeShaders {
                             + new String(Files.readAllBytes(captureError.toPath()), StandardCharsets.UTF_8));
                 }
                 if (seen && !alive) { Log.w(TAG, "capture: the game ended with " + have + " of " + need); break; }
-                if (!seen && wallElapsed > START_MS) throw new IOException("Finishing graphics setup could not start the game. " + Prepare.RETRY_SHARE);
+                long startLimit = bootstrap ? BOOTSTRAP_START_MS : START_MS;
+                if (!seen && wallElapsed > startLimit) throw new IOException("Finishing graphics setup could not start the game. " + Prepare.RETRY_SHARE);
 
                 boolean foreground = alive && RuntimeShaderCaptureState.foreground(dir);
                 if (foreground) {
@@ -158,26 +162,30 @@ final class RuntimeShaders {
                     pausedSince = 0;
                 } else if (seen) {
                     if (pausedSince == 0) pausedSince = now;
-                    if (now - pausedSince > PAUSE_LIMIT_MS) {
+                    if (bootstrap && now - pausedSince > PAUSE_LIMIT_MS) {
                         throw new IOException("Graphics capture has been paused for too long. Reopen Peanuts Native and tap Retry. " + Prepare.RETRY_SHARE);
                     }
                 }
 
                 if (!bootstrap && have >= need) { p.on(100, "Finishing graphics setup"); break; }
-                if (bootstrap && activeMs >= CAPTURE_MS) {
+                if (!bootstrap && wallElapsed > CAPTURE_MS) {
+                    Log.w(TAG, "capture: " + have + " of " + need + " after " + wallElapsed / 1000 + " s");
+                    break;
+                }
+                if (bootstrap && activeMs >= BOOTSTRAP_CAPTURE_MS) {
                     windowEnded = true;
                     Log.i(TAG, "capture: bootstrap window ended with " + have + " GLSLC outputs after " + activeMs / 1000 + " active seconds");
                     p.on(100, "Finishing graphics setup");
                     break;
                 }
                 int pct = bootstrap
-                        ? (int) Math.min(95, 5 + activeMs * 90L / CAPTURE_MS)
+                        ? (int) Math.min(95, 5 + activeMs * 90L / BOOTSTRAP_CAPTURE_MS)
                         : (int) Math.min(95, 5 + have * 90L / Math.max(1, need));
                 String detail;
                 if (seen && !foreground) {
                     detail = "Graphics capture paused — reopen Peanuts Native to resume";
                 } else if (bootstrap) {
-                    detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d shaders captured · %d of %d seconds", have, activeMs / 1000, CAPTURE_MS / 1000);
+                    detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d shaders captured · %d of %d seconds", have, activeMs / 1000, BOOTSTRAP_CAPTURE_MS / 1000);
                 } else {
                     detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need);
                 }
