@@ -251,6 +251,12 @@ final class RuntimeShaders {
             RuntimeShaderCaptureState.clearProcess(dir);
             return;
         }
+        // Check the identity again immediately before the kill: do not act on a PID that
+        // was reused between the first check and cleanup.
+        if (RuntimeShaderCaptureState.activeProcessId(dir) != pid) {
+            RuntimeShaderCaptureState.clearProcess(dir);
+            return;
+        }
         File rec = new File(c.getFilesDir(), "last-exit.txt");
         if (rec.isFile()) {
             try {
@@ -259,7 +265,7 @@ final class RuntimeShaders {
                 Log.w(TAG, "capture: exit record " + e);
             }
         }
-        android.os.Process.killProcess(pid);
+        if (RuntimeShaderCaptureState.activeProcessId(dir) == pid) android.os.Process.killProcess(pid);
         SystemClock.sleep(1500);
         RuntimeShaderCaptureState.clearProcess(dir);
     }
