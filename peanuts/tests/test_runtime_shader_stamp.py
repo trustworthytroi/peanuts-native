@@ -66,7 +66,7 @@ public final class RuntimeShaderCaptureStateTestRunner {
         } else if ("active-pid".equals(action)) {
             System.out.println(RuntimeShaderCaptureState.activeProcessId(capture));
         } else if ("stale-pid".equals(action)) {
-            String stale = ProcessHandle.current().pid() + "\\t0";
+            String stale = ProcessHandle.current().pid() + "\t0";
             Files.write(new File(capture, ".capture-process.pid").toPath(), stale.getBytes(StandardCharsets.UTF_8));
             System.out.println(RuntimeShaderCaptureState.processAlive(capture));
         } else if ("foreground".equals(action)) {
