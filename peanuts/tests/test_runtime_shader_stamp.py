@@ -57,8 +57,10 @@ public final class RuntimeShaderCaptureStateTestRunner {
             RuntimeShaderCaptureState.markComplete(capture, pack, args[3], args[4], args[5], Integer.parseInt(args[6]));
             System.out.println("WRITTEN");
         } else if ("mark-pid".equals(action)) {
-            RuntimeShaderCaptureState.markProcess(capture, (int) ProcessHandle.current().pid());
-            System.out.println(RuntimeShaderCaptureState.processAlive(capture));
+            int pid = (int) ProcessHandle.current().pid();
+            RuntimeShaderCaptureState.markProcess(capture, pid);
+            System.out.println(RuntimeShaderCaptureState.processAlive(capture)
+                    && RuntimeShaderCaptureState.activeProcessId(capture) == pid);
         } else if ("active-pid".equals(action)) {
             System.out.println(RuntimeShaderCaptureState.activeProcessId(capture));
         } else if ("stale-pid".equals(action)) {
@@ -150,7 +152,6 @@ class RuntimeShaderStampTests(unittest.TestCase):
         capture = self.base / "capture-process-state"
         capture.mkdir(parents=True)
         self.assertEqual(self.run_capture_state(capture, capture, "mark-pid"), "true")
-        self.assertEqual(self.run_capture_state(capture, capture, "active-pid"), str(__import__("os").getpid()))
         self.assertEqual(self.run_capture_state(capture, capture, "check"), "false")
         self.assertEqual(self.run_capture_state(capture, capture, "stale-pid"), "false")
         self.assertEqual(self.run_capture_state(capture, capture, "active-pid"), "0")
