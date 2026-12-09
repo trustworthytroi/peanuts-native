@@ -30,27 +30,73 @@ final class RuntimeShaderCaptureState {
     private static final String PROCESS_FILE = ".capture-process.pid";
     private static final String FOREGROUND_FILE = ".capture-foreground";
 
-    /** Called by GameActivity after Native.start succeeds. */
+    /** Called by GameActivity after Native.start succeeds. Save Linux start ticks as well as PID: Android can reuse a PID. */
     static void markProcess(File captureDir, int pid) throws IOException {
-        if (pid <= 0) throw new IOException("Invalid shader-capture process ID.");
-        writeState(captureDir, PROCESS_FILE, Integer.toString(pid));
+        if (pid <= 0 || pid != android.os.Process.myPid()) throw new IOException("Invalid shader-capture process ID.");
+        long startTicks = processStartTicks(new File("/proc/self/stat"));
+        writeState(captureDir, PROCESS_FILE, pid + "\\t" + startTicks);
     }
 
-    /** PID of the exact capture activity, or 0 when it has not started. */
+    /** The recorded PID, or 0 when no capture process has registered. */
     static int processId(File captureDir) {
+        ProcessIdentity identity = processIdentity(captureDir);
+        return identity == null ? 0 : identity.pid;
+    }
+
+    /**
+     * The PID only while it still identifies the exact process that registered it.
+     * Comparing /proc stat start ticks prevents a later process that reused the PID
+     * from being counted as the capture, or killed by capture cleanup.
+     */
+    static int activeProcessId(File captureDir) {
+        ProcessIdentity identity = processIdentity(captureDir);
+        if (identity == null) return 0;
         try {
-            String value = new String(Files.readAllBytes(new File(captureDir, PROCESS_FILE).toPath()), StandardCharsets.UTF_8).trim();
-            int pid = Integer.parseInt(value);
-            return pid > 0 ? pid : 0;
-        } catch (IOException | NumberFormatException e) {
+            return processStartTicks(new File("/proc/" + identity.pid + "/stat")) == identity.startTicks
+                    ? identity.pid : 0;
+        } catch (IOException e) {
             return 0;
         }
     }
 
     /** Uses /proc directly; ActivityManager may omit a secondary :game process on some Android builds. */
     static boolean processAlive(File captureDir) {
-        int pid = processId(captureDir);
-        return pid > 0 && new File("/proc/" + pid).isDirectory();
+        return activeProcessId(captureDir) > 0;
+    }
+
+    private static final class ProcessIdentity {
+        final int pid;
+        final long startTicks;
+        ProcessIdentity(int pid, long startTicks) { this.pid = pid; this.startTicks = startTicks; }
+    }
+
+    private static ProcessIdentity processIdentity(File captureDir) {
+        try {
+            String value = new String(Files.readAllBytes(new File(captureDir, PROCESS_FILE).toPath()), StandardCharsets.UTF_8).trim();
+            String[] fields = value.split("\\t", -1);
+            if (fields.length != 2) return null;
+            int pid = Integer.parseInt(fields[0]);
+            long startTicks = Long.parseLong(fields[1]);
+            return pid > 0 && startTicks > 0 ? new ProcessIdentity(pid, startTicks) : null;
+        } catch (IOException | NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Linux /proc/<pid>/stat field 22 (starttime), after the parenthesized comm field. */
+    private static long processStartTicks(File stat) throws IOException {
+        String value = new String(Files.readAllBytes(stat.toPath()), StandardCharsets.US_ASCII).trim();
+        int close = value.lastIndexOf(')');
+        if (close < 0 || close + 2 >= value.length()) throw new IOException("Cannot read process identity.");
+        String[] fields = value.substring(close + 2).trim().split("\\s+");
+        if (fields.length <= 19) throw new IOException("Cannot read process start time.");
+        try {
+            long ticks = Long.parseLong(fields[19]);
+            if (ticks <= 0) throw new IOException("Invalid process start time.");
+            return ticks;
+        } catch (NumberFormatException e) {
+            throw new IOException("Cannot read process start time.", e);
+        }
     }
 
     static void setForeground(File captureDir, boolean foreground) throws IOException {
