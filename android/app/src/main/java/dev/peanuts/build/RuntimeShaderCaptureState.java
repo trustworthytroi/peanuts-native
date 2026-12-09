@@ -33,7 +33,9 @@ final class RuntimeShaderCaptureState {
     /** Called by GameActivity after Native.start succeeds. Save Linux start ticks as well as PID: Android can reuse a PID. */
     static void markProcess(File captureDir, int pid) throws IOException {
         if (pid <= 0) throw new IOException("Invalid shader-capture process ID.");
-        long startTicks = processStartTicks(new File("/proc/self/stat"));
+        File selfStat = new File("/proc/self/stat");
+        if (processPid(selfStat) != pid) throw new IOException("Shader-capture PID does not match the current process.");
+        long startTicks = processStartTicks(selfStat);
         writeState(captureDir, PROCESS_FILE, pid + "\t" + startTicks);
     }
 
@@ -80,6 +82,20 @@ final class RuntimeShaderCaptureState {
             return pid > 0 && startTicks > 0 ? new ProcessIdentity(pid, startTicks) : null;
         } catch (IOException | NumberFormatException e) {
             return null;
+        }
+    }
+
+    /** Linux /proc/<pid>/stat field 1 (pid). */
+    private static int processPid(File stat) throws IOException {
+        String value = new String(Files.readAllBytes(stat.toPath()), StandardCharsets.US_ASCII).trim();
+        int end = value.indexOf(' ');
+        if (end <= 0) throw new IOException("Cannot read process ID.");
+        try {
+            int pid = Integer.parseInt(value.substring(0, end));
+            if (pid <= 0) throw new IOException("Invalid process ID.");
+            return pid;
+        } catch (NumberFormatException e) {
+            throw new IOException("Cannot read process ID.", e);
         }
     }
 
