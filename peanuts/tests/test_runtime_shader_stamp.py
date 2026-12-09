@@ -59,6 +59,12 @@ public final class RuntimeShaderCaptureStateTestRunner {
         } else if ("mark-pid".equals(action)) {
             RuntimeShaderCaptureState.markProcess(capture, (int) ProcessHandle.current().pid());
             System.out.println(RuntimeShaderCaptureState.processAlive(capture));
+        } else if ("active-pid".equals(action)) {
+            System.out.println(RuntimeShaderCaptureState.activeProcessId(capture));
+        } else if ("stale-pid".equals(action)) {
+            String stale = ProcessHandle.current().pid() + "\\t0";
+            Files.write(new File(capture, ".capture-process.pid").toPath(), stale.getBytes(StandardCharsets.UTF_8));
+            System.out.println(RuntimeShaderCaptureState.processAlive(capture));
         } else if ("foreground".equals(action)) {
             RuntimeShaderCaptureState.setForeground(capture, Boolean.parseBoolean(args[3]));
             System.out.println(RuntimeShaderCaptureState.foreground(capture));
@@ -144,7 +150,10 @@ class RuntimeShaderStampTests(unittest.TestCase):
         capture = self.base / "capture-process-state"
         capture.mkdir(parents=True)
         self.assertEqual(self.run_capture_state(capture, capture, "mark-pid"), "true")
+        self.assertEqual(self.run_capture_state(capture, capture, "active-pid"), str(__import__("os").getpid()))
         self.assertEqual(self.run_capture_state(capture, capture, "check"), "false")
+        self.assertEqual(self.run_capture_state(capture, capture, "stale-pid"), "false")
+        self.assertEqual(self.run_capture_state(capture, capture, "active-pid"), "0")
         self.assertEqual(self.run_capture_state(capture, capture, "foreground", title="true"), "true")
         self.assertEqual(self.run_capture_state(capture, capture, "foreground", title="false"), "false")
         self.assertEqual(self.run_capture_state(capture, capture, "foreground", title="true"), "true")
