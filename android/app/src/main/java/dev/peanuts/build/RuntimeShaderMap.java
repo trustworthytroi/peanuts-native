@@ -19,6 +19,7 @@ public final class RuntimeShaderMap {
     private static final class RuntimeInfo {
         final Set<Long> runtimeKeys = new HashSet<>();
         int bootstrap;
+        boolean hasFileBasedRows;
     }
 
     /**
@@ -39,9 +40,13 @@ public final class RuntimeShaderMap {
                 for (String line; (line = r.readLine()) != null; ) {
                     if (line.isEmpty() || line.startsWith("#")) continue;
                     String[] cols = line.split("\t");
-                    if (map && cols.length >= 5 && cols[4].startsWith("/glslc_capture/")) {
-                        try { info.runtimeKeys.add(Long.parseUnsignedLong(cols[3], 16)); }
-                        catch (NumberFormatException ex) { throw new IOException("The app's list for this game is damaged. Install the app again, then tap Retry.\nInvalid run-time shader key in " + root + "shader_map.tsv", ex); }
+                    if (map && cols.length >= 5 && cols[0].endsWith(".bin")) {
+                        if (cols[4].startsWith("/glslc_capture/")) {
+                            try { info.runtimeKeys.add(Long.parseUnsignedLong(cols[3], 16)); }
+                            catch (NumberFormatException ex) { throw new IOException("The app's list for this game is damaged. Install the app again, then tap Retry.\nInvalid run-time shader key in " + root + "shader_map.tsv", ex); }
+                        } else {
+                            info.hasFileBasedRows = true;
+                        }
                     } else if (game && cols.length > 0 && cols[0].equals("runtime_shader_bootstrap")) {
                         if (cols.length != 2 || info.bootstrap != 0) throw new IOException("The app's list for this game is damaged. Install the app again, then tap Retry.\nInvalid runtime_shader_bootstrap in " + root + "game.tsv");
                         try { info.bootstrap = Integer.parseInt(cols[1].trim()); }
@@ -54,6 +59,8 @@ public final class RuntimeShaderMap {
             }
         }
         if (!foundMap) throw new IOException("The app's list for this game is missing. Install the app again, then tap Retry.\n" + titleId);
+        if (info.bootstrap > 0 && info.hasFileBasedRows)
+            throw new IOException("Invalid runtime shader bootstrap profile: its shader_map.tsv must be empty or contain only /glslc_capture/ rows.\n" + titleId);
         return info;
     }
 
@@ -108,7 +115,7 @@ public final class RuntimeShaderMap {
     public static java.util.List<String> missingRuntime(File profile, File found) throws IOException {
         // A bootstrap profile has no keys until the first capture. Select zero keys for the empty first pass;
         // after capture, leave the runtime-only split unselected so every captured output is translated.
-        if (bootstrapCount(profile) > 0)
+        if (bootstrapProfile(profile))
             return hasShaderRows(found) ? null : java.util.Collections.emptyList();
         Set<String> expected = new HashSet<>(), runtime = new HashSet<>(), have = new HashSet<>();
         for (File file : new File[] {profile, found}) {
@@ -136,19 +143,27 @@ public final class RuntimeShaderMap {
      * (RuntimeShaders) feeds the second pass (PackService.emptySplit, the shaders step; vk_android_delta.py package_keys). A map with one file-based row is not
      */
     public static boolean allRuntime(File profileMap) throws IOException {
-        if (bootstrapCount(profileMap) > 0) return true;
+        if (bootstrapProfile(profileMap)) return true;
         return allRuntimeRows(profileMap);
     }
 
     /** A bootstrap profile accepts an empty first split, then runtime-only rows from the capture pass. */
     public static boolean bootstrapSplit(File profileMap, File found) throws IOException {
-        if (bootstrapCount(profileMap) <= 0) return false;
+        if (!bootstrapProfile(profileMap)) return false;
         return !hasShaderRows(found) || allRuntimeRows(found);
     }
 
     /** True only after the capture pass has produced one or more runtime GLSLC rows. */
     public static boolean bootstrapHasCaptured(File profileMap, File found) throws IOException {
-        return bootstrapCount(profileMap) > 0 && hasShaderRows(found) && allRuntimeRows(found);
+        return bootstrapProfile(profileMap) && hasShaderRows(found) && allRuntimeRows(found);
+    }
+
+    /** A bootstrap can have no profile rows yet, or runtime-only rows, but never mix in file-backed shaders. */
+    private static boolean bootstrapProfile(File profileMap) throws IOException {
+        if (bootstrapCount(profileMap) <= 0) return false;
+        if (hasShaderRows(profileMap) && !allRuntimeRows(profileMap))
+            throw new IOException("Invalid runtime shader bootstrap profile: its shader_map.tsv must be empty or contain only /glslc_capture/ rows.\n" + profileMap);
+        return true;
     }
 
     private static boolean allRuntimeRows(File profileMap) throws IOException {
