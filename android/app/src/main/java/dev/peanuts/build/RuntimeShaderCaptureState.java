@@ -34,7 +34,7 @@ final class RuntimeShaderCaptureState {
     static void markProcess(File captureDir, int pid) throws IOException {
         if (pid <= 0 || pid != android.os.Process.myPid()) throw new IOException("Invalid shader-capture process ID.");
         long startTicks = processStartTicks(new File("/proc/self/stat"));
-        writeState(captureDir, PROCESS_FILE, pid + "\\t" + startTicks);
+        writeState(captureDir, PROCESS_FILE, pid + "\t" + startTicks);
     }
 
     /** The recorded PID, or 0 when no capture process has registered. */
