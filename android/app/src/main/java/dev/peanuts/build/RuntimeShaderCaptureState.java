@@ -134,9 +134,21 @@ final class RuntimeShaderCaptureState {
         } catch (IOException ignored) { }
     }
 
+    /** Write small lifecycle markers atomically so a process stop cannot leave a partial PID identity. */
     private static void writeState(File dir, String name, String value) throws IOException {
         Files.createDirectories(dir.toPath());
-        Files.write(new File(dir, name).toPath(), value.getBytes(StandardCharsets.UTF_8));
+        File target = new File(dir, name);
+        File temporary = new File(dir, name + ".tmp");
+        try {
+            Files.write(temporary.toPath(), value.getBytes(StandardCharsets.UTF_8));
+            try {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary.toPath());
+        }
     }
 
     private static final String PROGRESS_FILE = ".capture-progress";
