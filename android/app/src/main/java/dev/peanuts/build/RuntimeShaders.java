@@ -258,8 +258,9 @@ final class RuntimeShaders {
             return;
         }
         File rec = new File(c.getFilesDir(), "last-exit.txt");
-        if (rec.isFile()) {
+        if (captureOwnsExitRecord(rec, pid)) {
             try {
+                // Only suppress the exit notice belonging to the capture process we registered.
                 Files.write(rec.toPath(), "state=stopped\n".getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
             } catch (IOException e) {
                 Log.w(TAG, "capture: exit record " + e);
@@ -268,6 +269,18 @@ final class RuntimeShaders {
         if (RuntimeShaderCaptureState.activeProcessId(dir) == pid) android.os.Process.killProcess(pid);
         SystemClock.sleep(1500);
         RuntimeShaderCaptureState.clearProcess(dir);
+    }
+
+    /** Do not append to a stale or another game's exit record. */
+    private static boolean captureOwnsExitRecord(File record, int pid) {
+        if (!record.isFile() || pid <= 0) return false;
+        try {
+            List<String> lines = Files.readAllLines(record.toPath(), StandardCharsets.UTF_8);
+            return lines.contains("pid=" + pid) && lines.contains("state=running");
+        } catch (IOException e) {
+            Log.w(TAG, "capture: cannot verify exit record ownership: " + e);
+            return false;
+        }
     }
 
     static String withLine(String text, String line) {
