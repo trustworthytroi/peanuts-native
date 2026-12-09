@@ -42,6 +42,8 @@ public final class RuntimeShaderStampTestRunner {
 CAPTURE_RUNNER = r"""
 package dev.peanuts.build;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 public final class RuntimeShaderCaptureStateTestRunner {
     public static void main(String[] args) throws Exception {
         File capture = new File(args[0]);
