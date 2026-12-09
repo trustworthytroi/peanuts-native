@@ -31,6 +31,9 @@ public final class RuntimeProfileOverlay {
     public static File prepare(File sourceProfile, File split, File work) throws IOException {
         int bootstrap = bootstrapCount(sourceProfile);
         if (bootstrap == 0) return null;
+        // A bootstrap profile represents an all-runtime title. Never replace a mixed profile's
+        // static shader rows with the runtime-only split generated after capture.
+        runtimeShaderRows(new File(sourceProfile, "shader_map.tsv"));
 
         File splitMap = new File(split, "shader_map.tsv");
         int shaderRows = runtimeShaderRows(splitMap);
