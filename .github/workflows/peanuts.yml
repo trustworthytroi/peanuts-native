@@ -5,7 +5,7 @@ name: peanuts
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, pokemon-pr-prep]
   workflow_dispatch:
 
 permissions:
@@ -85,3 +85,35 @@ jobs:
         run: python -m pip install -r .github/requirements/lint.txt
       - name: Checks, the pull request's head against its merge-base
         run: sh peanuts/scripts/pr_checks.sh "origin/${{ github.base_ref }}"
+
+  pokemon-preflight:
+    name: Pokémon clean-branch preflight against upstream dev
+    if: github.event_name == 'push' && github.ref_name == 'pokemon-pr-prep'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: .github/requirements/lint.txt
+      - name: Install Python test dependencies
+        run: python -m pip install -r .github/requirements/lint.txt
+      - name: Fetch official dev as the comparison base
+        run: |
+          git remote add upstream https://github.com/igawa6/peanuts-native.git
+          git fetch --no-tags upstream dev
+      - name: Run full pull-request checks against the merge-base
+        run: sh peanuts/scripts/pr_checks.sh upstream/dev
+      - name: Check generic runtime profile equivalence and runtime version
+        run: |
+          sh peanuts/scripts/check-runtime-profile.sh
+          sh peanuts/scripts/check-runtime-version.sh
+      - name: Check game documentation and profiles
+        run: |
+          python3 dm/tools/tests/test_docs.py
+          sh peanuts/scripts/check-profiles.sh 0100554023408000 010034D02340E000
