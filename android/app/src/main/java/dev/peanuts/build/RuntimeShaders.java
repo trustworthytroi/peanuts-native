@@ -24,19 +24,24 @@ import java.util.List;
  * phone, inside Build, after Prepare:
  * <ol>
  * <li>the non-exported GameActivity starts in internal preparation mode, with an opaque progress screen, isolated save data, no input, sound or companion;</li>
- * <li>its boot is watched until the folder holds the missing count of .glslc files (or {@link #CAPTURE_MS} pass), then the ":game" process is ended;</li>
+ * <li>ordinary profiles stop once their missing count is captured; bootstrap profiles keep the scripted game running for the full bounded window, allowing later scenes to compile shaders before the ":game" process is ended;</li>
  * <li>&lt;work&gt;/ondevice/env.txt gets the same line for the packer's tools (PackService reads it; shader_split.py reads DM_GLSLC_CAPTURE), the job's split, shaders
  *     and pack steps are set back to pending, and Prepare resumes it: the split finds the captured outputs, the shaders step keeps the library's translated shaders
  *     (DMSH_VK_DELTA_FROM) and translates the new ones, the pack is written again.</li>
  * </ol>
- * The whole step is skipped when nothing is missing, or when the capture folder already holds enough files (a second Build only re-runs the job).
+ * A bootstrap capture is reused only when its completion marker still matches the app, game pack and Vulkan shader chain.
  */
 final class RuntimeShaders {
     private static final String TAG = Prepare.TAG;
     private static final String ENV = "DM_GLSLC_CAPTURE";
-    /** How long the game may run for its boot-time compiles (they come within seconds of the first frame) */
+    /** Existing runtime profiles keep their original timeout and startup allowance. */
     private static final long CAPTURE_MS = 150_000;
     private static final long START_MS = 30_000;
+    /** An empty-map bootstrap needs a longer first start and a complete scripted scene window. */
+    private static final long BOOTSTRAP_CAPTURE_MS = 180_000;
+    private static final long BOOTSTRAP_START_MS = 90_000;
+    /** A temporarily backgrounded bootstrap may resume when the player returns; a forgotten task eventually fails clearly. */
+    private static final long PAUSE_LIMIT_MS = 10 * 60_000;
 
     private final Context c;
 
@@ -77,6 +82,14 @@ final class RuntimeShaders {
         return RuntimeShaderMap.compilesAtRunTime(Kits.tables(c, titleId), titleId);
     }
 
+    static boolean bootstrap(Context c, String titleId) throws IOException {
+        return RuntimeShaderMap.bootstrap(Kits.tables(c, titleId), titleId);
+    }
+
+    static int bootstrapMinimum(Context c, String titleId) throws IOException {
+        return RuntimeShaderMap.bootstrapMinimum(Kits.tables(c, titleId), titleId);
+    }
+
     static int missingInPack(Context c, String titleId, File pack) throws IOException {
         File library = new File(pack, "shaders/v-" + dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN + "/dmsh_vk.lib");
         return RuntimeShaderMap.missing(Kits.tables(c, titleId), titleId, library);
@@ -96,17 +109,23 @@ final class RuntimeShaders {
     }
 
     /**
-     * Captures the game's run-time shaders when the capture folder holds fewer than {@code need}; returns true when the folder has enough afterwards.
+     * Captures the game's run-time shaders. Ordinary profiles stop at {@code need}; bootstrap profiles require the full timed capture window and a validated completion marker.
      * {@code game} and {@code pack} are the prepared input and pack; {@code cancelled} ends the wait early.
      */
     boolean capture(String titleId, File work, File game, File pack, int need, Prepare.Progress p, java.util.function.BooleanSupplier cancelled) throws IOException {
         File dir = captureDir(work);
-        if (captured(dir) >= need) return true;
+        boolean bootstrap = bootstrap(c, titleId);
+        if (bootstrap) {
+            if (RuntimeShaderCaptureState.complete(dir, pack, titleId, dev.nxnative.android.BuildConfig.VERSION_NAME,
+                    dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN)) return true;
+        } else if (captured(dir) >= need) return true;
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Finishing graphics setup could not make its folder. " + Prepare.RETRY_SHARE + "\n" + dir);
         // A game already running (the player's, perhaps another title) would count as this capture's start, and endGame() would then end it, unsaved
         if (gameAlive()) throw new IOException("Finishing graphics setup needs the game to start, and a game is running. Close it, then tap Retry.");
         File save = new File(work, "shader-capture-save");
         Files.deleteIfExists(ShaderCapture.error(dir).toPath());
+        RuntimeShaderCaptureState.clearProcess(dir);
+        boolean windowEnded = false;
         try {
             p.on(0, "Finishing graphics setup");
             Intent i = ShaderCapture.intent(c, titleId, game, pack, dir, save, captureKeys(c, titleId));
@@ -116,25 +135,79 @@ final class RuntimeShaders {
                 throw new IOException("Android did not let graphics setup start. Open the app and tap Retry.", e);
             }
             long t0 = SystemClock.elapsedRealtime();
+            long previousTick = t0, activeMs = 0, pausedSince = 0;
             boolean seen = false;
             while (!cancelled.getAsBoolean()) {
                 SystemClock.sleep(1000);
+                long now = SystemClock.elapsedRealtime();
+                long delta = now - previousTick;
+                previousTick = now;
                 int have = captured(dir);
-                boolean alive = gameAlive();
+                boolean alive = RuntimeShaderCaptureState.processAlive(dir);
                 seen |= alive;
-                if (have >= need) { p.on(100, "Finishing graphics setup"); break; }
-                long t = SystemClock.elapsedRealtime() - t0;
+                long wallElapsed = now - t0;
+
+                File captureError = ShaderCapture.error(dir);
+                if (captureError.isFile()) {
+                    throw new IOException("Finishing graphics setup stopped. " + Prepare.RETRY_SHARE + "\n"
+                            + new String(Files.readAllBytes(captureError.toPath()), StandardCharsets.UTF_8));
+                }
                 if (seen && !alive) { Log.w(TAG, "capture: the game ended with " + have + " of " + need); break; }
-                if (!seen && t > START_MS) throw new IOException("Finishing graphics setup could not start the game. " + Prepare.RETRY_SHARE);
-                if (t > CAPTURE_MS) { Log.w(TAG, "capture: " + have + " of " + need + " after " + t / 1000 + " s"); break; }
-                p.on((int) Math.min(95, 5 + have * 90L / Math.max(1, need)), String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need));
+                long startLimit = bootstrap ? BOOTSTRAP_START_MS : START_MS;
+                if (!seen && wallElapsed > startLimit) throw new IOException("Finishing graphics setup could not start the game. " + Prepare.RETRY_SHARE);
+
+                boolean foreground = alive && RuntimeShaderCaptureState.foreground(dir);
+                if (foreground) {
+                    activeMs += delta;
+                    pausedSince = 0;
+                } else if (seen) {
+                    if (pausedSince == 0) pausedSince = now;
+                    if (bootstrap && now - pausedSince > PAUSE_LIMIT_MS) {
+                        throw new IOException("Graphics capture has been paused for too long. Reopen Peanuts Native and tap Retry. " + Prepare.RETRY_SHARE);
+                    }
+                }
+
+                if (!bootstrap && have >= need) { p.on(100, "Finishing graphics setup"); break; }
+                if (!bootstrap && wallElapsed > CAPTURE_MS) {
+                    Log.w(TAG, "capture: " + have + " of " + need + " after " + wallElapsed / 1000 + " s");
+                    break;
+                }
+                if (bootstrap && activeMs >= BOOTSTRAP_CAPTURE_MS) {
+                    windowEnded = true;
+                    Log.i(TAG, "capture: bootstrap window ended with " + have + " GLSLC outputs after " + activeMs / 1000 + " active seconds");
+                    p.on(100, "Finishing graphics setup");
+                    break;
+                }
+                int pct = bootstrap
+                        ? (int) Math.min(95, 5 + activeMs * 90L / BOOTSTRAP_CAPTURE_MS)
+                        : (int) Math.min(95, 5 + have * 90L / Math.max(1, need));
+                String detail;
+                if (seen && !foreground) {
+                    detail = "Graphics capture paused — reopen Peanuts Native to resume";
+                } else if (bootstrap) {
+                    detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d shaders captured — %d of %d seconds", have, activeMs / 1000, BOOTSTRAP_CAPTURE_MS / 1000);
+                } else {
+                    detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need);
+                }
+                p.on(pct, detail);
             }
         } finally {
-            endGame();   // also on cancellation, a start failure or timeout
+            endGame(dir);   // also on cancellation, a start failure or timeout
         }
         File error = ShaderCapture.error(dir);
         if (error.isFile()) throw new IOException("Finishing graphics setup stopped. " + Prepare.RETRY_SHARE + "\n" + new String(Files.readAllBytes(error.toPath()), StandardCharsets.UTF_8));
-        return captured(dir) >= need;
+        int have = captured(dir);
+        if (bootstrap) {
+            // Do not treat the first one or two outputs as complete. The bootstrap minimum only lets the
+            // empty first pass be built; completion requires the entire scripted capture window.
+            if (windowEnded && !cancelled.getAsBoolean() && have >= need) {
+                RuntimeShaderCaptureState.markComplete(dir, pack, titleId, dev.nxnative.android.BuildConfig.VERSION_NAME,
+                        dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN, need);
+            }
+            return RuntimeShaderCaptureState.complete(dir, pack, titleId, dev.nxnative.android.BuildConfig.VERSION_NAME,
+                    dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN);
+        }
+        return have >= need;
     }
 
     /** Points the packer's tools at the capture folder and sets the job back to its split step, so Prepare resumes it from there */
@@ -169,18 +242,45 @@ final class RuntimeShaders {
         return false;
     }
 
-    /** Ends the ":game" process (the game and its activity: GameActivity runs in it), as the system does when a game is swiped away */
-    private void endGame() {
-        // The run's exit record (ExitWatch: <files>/last-exit.txt, "state=running" while the game runs) gets the player's own "stopped" line first, so the launcher
-        // does not tell the player that the game ended unexpectedly: this end is the build's
-        File rec = new File(c.getFilesDir(), "last-exit.txt");
-        if (rec.isFile()) {
-            try { Files.write(rec.toPath(), "state=stopped\n".getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND); } catch (IOException e) { Log.w(TAG, "capture: exit record " + e); }
+    /** Ends only the exact :game process that registered this capture's PID and start time. */
+    private void endGame(File dir) {
+        int pid = RuntimeShaderCaptureState.activeProcessId(dir);
+        if (pid <= 0) {
+            // The process already ended, or the PID was reused. Do not rewrite another run's exit
+            // record and never fall back to killing an arbitrary process with the same process name.
+            RuntimeShaderCaptureState.clearProcess(dir);
+            return;
         }
-        ActivityManager am = c.getSystemService(ActivityManager.class);
-        List<ActivityManager.RunningAppProcessInfo> l = am == null ? null : am.getRunningAppProcesses();
-        if (l != null) for (ActivityManager.RunningAppProcessInfo p : l) if (p.processName != null && p.processName.equals(c.getPackageName() + ":game")) android.os.Process.killProcess(p.pid);
+        // Check the identity again immediately before the kill: do not act on a PID that
+        // was reused between the first check and cleanup.
+        if (RuntimeShaderCaptureState.activeProcessId(dir) != pid) {
+            RuntimeShaderCaptureState.clearProcess(dir);
+            return;
+        }
+        File rec = new File(c.getFilesDir(), "last-exit.txt");
+        if (captureOwnsExitRecord(rec, pid)) {
+            try {
+                // Only suppress the exit notice belonging to the capture process we registered.
+                Files.write(rec.toPath(), "state=stopped\n".getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
+            } catch (IOException e) {
+                Log.w(TAG, "capture: exit record " + e);
+            }
+        }
+        if (RuntimeShaderCaptureState.activeProcessId(dir) == pid) android.os.Process.killProcess(pid);
         SystemClock.sleep(1500);
+        RuntimeShaderCaptureState.clearProcess(dir);
+    }
+
+    /** Do not append to a stale or another game's exit record. */
+    private static boolean captureOwnsExitRecord(File record, int pid) {
+        if (!record.isFile() || pid <= 0) return false;
+        try {
+            List<String> lines = Files.readAllLines(record.toPath(), StandardCharsets.UTF_8);
+            return lines.contains("pid=" + pid) && lines.contains("state=running");
+        } catch (IOException e) {
+            Log.w(TAG, "capture: cannot verify exit record ownership: " + e);
+            return false;
+        }
     }
 
     static String withLine(String text, String line) {
