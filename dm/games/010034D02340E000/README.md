@@ -21,7 +21,7 @@ An earlier Android test APK was reported to run both FireRed and LeafGreen well.
 
 ## Runtime shaders
 
-The profile enables Android runtime GLSLC capture (`runtime_shader_bootstrap 2`) and starts its capture input sequence with `capture_keys 8:A*45/3`. Runtime capture outputs were reported during the initial bring-up. The checked-in static shader map and pair tables currently contain no game shader rows, and the PSO manifest has no entries. Full shader coverage across later scenes has not been measured or recorded.
+The profile enables Android runtime GLSLC capture (`runtime_shader_bootstrap 2`); `2` is the minimum number of captured outputs needed for the bootstrap build, not the total shader count or proof of complete scene coverage. The scripted input sequence is `capture_keys 8:A*45/3`. Runtime capture outputs were reported during the initial bring-up. The checked-in static shader map and pair tables currently contain no game shader rows, and the PSO manifest has no entries. Full shader coverage across later scenes has not been measured or recorded.
 
 ## Memory
 
