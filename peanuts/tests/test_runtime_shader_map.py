@@ -24,6 +24,7 @@ public final class RuntimeShaderMapTest {
     public static void main(String[] args) throws Exception {
         try {
             if (args.length == 2 && args[1].equals("all-runtime")) System.out.println(RuntimeShaderMap.allRuntime(new File(args[0])));   // PEANUTS
+            else if (args.length == 3 && args[2].equals("bootstrap-split")) System.out.println(RuntimeShaderMap.bootstrapSplit(new File(args[0]), new File(args[1])));   // PEANUTS
             else if (args.length > 2 && args[2].equals("capture-keys")) System.out.println("[" + RuntimeShaderMap.captureKeys(new FileInputStream(args[0]), args[1]) + "]");
             else if (args.length > 3 && args[3].equals("runtime-files")) System.out.println(RuntimeShaderMap.missingRuntime(new File(args[0]), new File(args[2])));
             else if (args.length > 4) System.out.println(RuntimeShaderMap.matchesBuild(new FileInputStream(args[0]), args[1], java.util.Arrays.asList(args[4].split(","))));
@@ -261,6 +262,13 @@ public final class RuntimeShaderMapTest {
         f.write_text(text)
         return subprocess.check_output(['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', str(f), 'all-runtime'], text=True).strip()
 
+    def all_runtime_file(self, path):
+        return subprocess.check_output(['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', str(path), 'all-runtime'], text=True).strip()
+
+    def bootstrap_split(self, profile, found):
+        return subprocess.check_output(['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest',
+                                        str(profile), str(found), 'bootstrap-split'], text=True).strip()
+
     def test_all_runtime_profiles(self):
         # a map whose every row is a run-time capture, as The Binding of Isaac: Afterbirth+'s (43 GLSLC outputs at boot)
         isaac = 'package\tindex\tstage\tdm_ctl_sha16\tsource\n' + ''.join(
@@ -274,6 +282,70 @@ public final class RuntimeShaderMapTest {
         # every shipped profile but the all-run-time ones keeps the old checks
         flagged = sorted(p.parent.name for p in (REPO / 'dm/games').glob('*/shader_map.tsv') if self.all_runtime(p.read_text()) == 'true')
         self.assertLessEqual(set(flagged), {'010021C000B6A000', '0100CAC01C2E4000', '0100F8D01A06E000'})   # The Binding of Isaac: Afterbirth+ once its profile is in, Power Rangers: Rita's Rewind (#1209) and ASTLIBRA Revision (#896): every shader a run-time capture
+    def test_packer_allows_only_explicit_runtime_bootstrap_with_empty_map(self):
+        source = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')
+        self.assertIn("bootstrap_count = int(g.get('runtime_shader_bootstrap', '0'))", source)
+        self.assertIn("if not 0 <= bootstrap_count <= 64:", source)
+        self.assertIn("bootstrap_profile = bootstrap_count > 0", source)
+
+    def test_existing_runtime_capture_limits_are_preserved(self):
+        source = (REPO / 'android/app/src/main/java/dev/peanuts/build/RuntimeShaders.java').read_text(encoding='utf-8')
+        self.assertIn("private static final long CAPTURE_MS = 150_000;", source)
+        self.assertIn("private static final long START_MS = 30_000;", source)
+        self.assertIn("private static final long BOOTSTRAP_CAPTURE_MS = 180_000;", source)
+        self.assertIn("private static final long BOOTSTRAP_START_MS = 90_000;", source)
+        self.assertIn("if (!bootstrap && wallElapsed > CAPTURE_MS)", source)
+
+    def test_runtime_shader_bootstrap_profile(self):
+        title = '0100554023408000'
+        root = self.root / 'dm' / 'games' / title
+        root.mkdir(parents=True)
+        profile = root / 'shader_map.tsv'
+        game = root / 'game.tsv'
+        profile.write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n')
+        game.write_text('runtime_shader_bootstrap\t2\ncapture_keys\t8:A*45/3\n')
+        entries = {
+            f'dm/games/{title}/game.tsv': game.read_text(),
+            f'dm/games/{title}/shader_map.tsv': profile.read_text(),
+        }
+        self.assertEqual(self.detect(entries, title), 'true')
+        self.assertEqual(self.all_runtime_file(profile), 'true')
+
+        empty = self.root / 'empty.tsv'
+        empty.write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n')
+        runtime = self.root / 'runtime.tsv'
+        runtime.write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n'
+                           'vs_other.bin\t0\tvertex\t1111111111111111\t/glslc_capture/a.glslc#GLSLC@0x0\n'
+                           'ps_other.bin\t0\tpixel\t2222222222222222\t/glslc_capture/b.glslc#GLSLC@0x0\n')
+        static = self.root / 'static.tsv'
+        static.write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n'
+                          'vs_file.bin\t0\tvertex\t1111111111111111\t/romfs/file\n')
+        self.assertEqual(self.bootstrap_split(profile, empty), 'true')
+        self.assertEqual(self.bootstrap_split(profile, runtime), 'true')
+        self.assertEqual(self.bootstrap_split(profile, static), 'false')
+
+        # runtime_files writes its profile beside the helper's temporary job files.
+        (self.root / 'game.tsv').write_text(game.read_text())
+        self.assertEqual(self.runtime_files(profile.read_text(), empty.read_text()), '[]')
+        self.assertEqual(self.runtime_files(profile.read_text(), runtime.read_text()), 'null')
+        lib = self.library(title, [])
+        self.assertEqual(self.detect(entries, title, lib), '2')
+        lib = self.library(title, [('1111111111111111', 1)])
+        self.assertEqual(self.detect(entries, title, lib), '1')
+        lib = self.library(title, [('1111111111111111', 1), ('2222222222222222', 1)])
+        self.assertEqual(self.detect(entries, title, lib), '0')
+
+        # A bootstrap is only safe for an all-runtime title. Do not silently drop file-backed rows
+        # when the capture overlay replaces the shipped shader map.
+        profile.write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n'
+                           'vs_file.bin\t0\tvertex\t3333333333333333\t/romfs/static.bin\n')
+        self.assertTrue(self.all_runtime_file(profile).startswith('error: Invalid runtime shader bootstrap profile'))
+        mixed_entries = {
+            f'dm/games/{title}/game.tsv': game.read_text(),
+            f'dm/games/{title}/shader_map.tsv': profile.read_text(),
+        }
+        self.assertTrue(self.detect(mixed_entries, title).startswith('error: Invalid runtime shader bootstrap profile'))
+
     # PEANUTS end
 
 if __name__ == '__main__':

@@ -57,12 +57,13 @@ class Wiring(unittest.TestCase):
         self.assertIn('new Prepare(this).weigh(percent);', s)
         self.assertIn('(pct, detail) -> progress("prepare", pct, detail)', s)
         self.assertIn('percent.at(BuildPercent.CAPTURE, pct / 100.0, ', s)
+        self.assertIn('int overall = percent.at(BuildPercent.CAPTURE, pct / 100.0, SystemClock.elapsedRealtime());', s)
         self.assertIn('percent.finish(BuildPercent.CAPTURE, ', s)
         self.assertIn('BuildPercent.companionFraction(what, done, total)', s)
         self.assertIn('progress("done", 100, message);', s)
         # every progress line of the service takes its percent from it (Prepare's pct is from it too; 100 only when the game is ready)
         for m in re.finditer(r'progress\("(\w+)", ([^,]+(?:\([^)]*\))?)', s):
-            ok = m.group(2).startswith('percent.') or m.group(2) == 'pct' or m.group(1) == 'done' and m.group(2) == '100'
+            ok = m.group(2).startswith('percent.') or m.group(2) in ('pct', 'overall') or m.group(1) == 'done' and m.group(2) == '100'
             self.assertTrue(ok, 'a fixed percent: ' + m.group(0))
 
     def test_prepare_weighs_the_job(self):

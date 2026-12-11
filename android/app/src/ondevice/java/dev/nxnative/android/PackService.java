@@ -1263,7 +1263,7 @@ public final class PackService extends Service {
                 // a split without some of the profile's optional shaders (shader_optional.tsv, splitMatchesProfile): the key list is the map's (or the selection's) other
                 // keys, so vk_android_build.py with DMSH_VK_REQUIRE_ALL=1 neither stops on them nor passes a shader that did not build
                 List<String> absent = j.tryAnyway() || engine.simulated() ? null : ShaderLibs.absentOptional(new File(PackNative.repo(), "dm/games/" + j.titleId()), new File(split, "shader_map.tsv"), j.version());   // PEANUTS: j.version(): also the shaders only another listed version of the game has (ShaderLibs.otherVersionKeys)
-                if (absent == null && !j.tryAnyway() && !engine.simulated()) absent = dev.peanuts.build.RuntimeShaderMap.missingRuntime(   // PEANUTS: translate all file-based shaders before internal runtime capture
+                if ((absent == null || absent.isEmpty()) && !j.tryAnyway() && !engine.simulated()) absent = dev.peanuts.build.RuntimeShaderMap.missingRuntime(   // PEANUTS: translate all file-based shaders before internal runtime capture
                         new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv"), new File(split, "shader_map.tsv"));   // PEANUTS
                 if (absent != null) {
                     if (selected == null) selected = new java.util.ArrayList<>(new java.util.TreeSet<>(ShaderLibs.mapKeys(new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv"))));
@@ -1341,6 +1341,14 @@ public final class PackService extends Service {
             default:
                 return "unknown step " + s;
         }
+        // A provisional runtime-GLSLC game has no shaders in its shipped profile. After the capture boot,
+        // shader_split.py writes the actual map beside pkg/; let both the translator and final packer load
+        // a per-job overlay made from those captured tables instead of the empty APK profile.
+        File runtimeProfileRoot = null;
+        if (!engine.simulated() && (s.equals("shaders") || s.equals("pack"))) {
+            runtimeProfileRoot = dev.peanuts.build.RuntimeProfileOverlay.prepare(
+                    new File(PackNative.repo(), "dm/games/" + j.titleId()), split, od);
+        }
         File logs = new File(od, "logs");
         logs.mkdirs();
         File log = new File(logs, (checking ? "check" : s) + ".log");   // PEANUTS: the full check's own log (checkKept)
@@ -1368,6 +1376,8 @@ public final class PackService extends Service {
         stepLog(j, s + ": " + mem.why);
         if (j.memLevel() > 0 && (s.equals("split") || s.equals("shaders"))) j.stepNote(s, "slower this time, to use less memory");
         PackEngine.setenv("DM_GAME", j.titleId());
+        PackEngine.setenv("DM_GAMES_DIR", runtimeProfileRoot == null ? "" : runtimeProfileRoot.getPath());
+        PackEngine.setenv("DM_GAMES_FIRST", runtimeProfileRoot == null ? "" : "1");
         PackEngine.setenv("DM_REWRITE_J", "1");
         PackEngine.setenv("NX_PACK_JOBS", String.valueOf(workers));
         // PEANUTS: the split's J is its process pool, one worker per fast core (CpuCores), the workers nxpack_worker (dm/peanuts/pack_worker, unpacked with the Python home) run
@@ -1496,10 +1506,18 @@ public final class PackService extends Service {
             failure = PrepareText.toolStopped(Job.STEP_TEXT[i], code, why, log.getPath());
             return s + " stopped with code " + code + (why != null ? ": " + why.replaceFirst("^\\[RED\\] ", "") : "") + " (log: " + log + ")";
         }
-        if (s.equals("pack") && !checking) {   // PEANUTS: the marker of a library with kept shaders goes into the pack with it (CheckDue.copyMarker, review M3)
+        if (s.equals("pack") && !checking) {   // PEANUTS: copy shader verification metadata into the completed pack
             String lv = "v-" + BuildConfig.NX_DMSH_VK_CHAIN + "/" + dev.peanuts.build.ShaderUpgrade.LIB;
             int n = dev.peanuts.build.CheckDue.copyMarker(new File(j.shaderCache(), lv), new File(pack, "shaders/" + lv));
             if (n > 0) stepLog(j, "pack: the shaders' unchecked marker (" + n + " library id" + (n == 1 ? "" : "s") + ") is in the build beside them until their full check passes");
+            if (runtimeProfileRoot != null) {
+                Profile profile = Profile.of(j.titleId());
+                if (profile == null) throw new IOException("The runtime shader pack has no matching APK profile.");
+                RuntimeShaderStamp.write(pack, j.titleId(), profile.shaderInputs);
+                stepLog(j, "pack: recorded captured GLSLC shader inputs for the matching base profile");
+            } else {
+                Files.deleteIfExists(new File(pack, RuntimeShaderStamp.FILE).toPath());
+            }
         }
         if (s.equals("split")) {
             Outputs.finish(split);   // every output synced, then the marker: a reboot after the step is recorded done cannot leave cut tables accepted in split/
@@ -1558,6 +1576,7 @@ public final class PackService extends Service {
             File want = new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv");
             if (tableRows(Files.readAllBytes(want.toPath())).equals(tableRows(Files.readAllBytes(have.toPath())))) return null;   // PEANUTS: without the comment lines (shader_split.py tables_data, upstream's since Banana Native v0.3.22; table_rows before: the header prose changed with the tool's wording on 2026-10-28, and 86 profiles carry the older prose)
             if (ShaderLibs.absentOptional(want.getParentFile(), have, j.version()) != null) return null;   // a registered build that lacks only the profile's optional shaders (the shaders step leaves them out); PEANUTS: j.version(): or only what another listed version of the game has, checked before any message below
+            if (dev.peanuts.build.RuntimeShaderMap.bootstrapSplit(want, have)) return null;   // PEANUTS: initial empty split or captured runtime-only shaders for a bootstrap profile
             if (dev.peanuts.build.RuntimeShaderMap.missingRuntime(want, have) != null) return null;   // PEANUTS: boot-generated shaders are completed by Build, not missing DLC
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
             // the app's own list is missing (work() refuses a game this APK does not include, so this is an app built without the profile's tables) or the split's
