@@ -107,6 +107,15 @@ jobs:
         run: |
           git remote add upstream https://github.com/igawa6/peanuts-native.git
           git fetch --no-tags upstream dev
+      - name: Check the shared runtime-engine branch with pr_ready
+        run: |
+          git fetch --no-tags origin pokemon-runtime-prep
+          git worktree add "$RUNNER_TEMP/runtime-pr" origin/pokemon-runtime-prep
+          (
+            cd "$RUNNER_TEMP/runtime-pr"
+            python3 peanuts/scripts/pr_ready.py --base upstream/dev
+          )
+
       - name: Run full pull-request checks against the merge-base
         run: sh peanuts/scripts/pr_checks.sh upstream/dev
       - name: Check generic runtime profile equivalence and runtime version
