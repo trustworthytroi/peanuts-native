@@ -428,8 +428,9 @@ def game_findings(mb, head, gid, paths, files, release):
             fix += [('profile', f'{d}/game.tsv: no {k} row (CONTRIBUTING.md, "The profile")') for k in NEW_GAME_KEYS if not any(c[0].strip() == k for c in rows)]
         if blob_exists(head, f'{d}/shader_map.tsv') and not blob_exists(head, f'{d}/shader_files.tsv'):
             sources = [l.split('\t') for l in show(f'{d}/shader_map.tsv').splitlines() if l and not l.startswith('#')]
-            if not sources or any(c[0] != 'package' and not (len(c) > 4 and c[4].startswith('/glslc_capture/')) for c in sources):
-                fix.append(('profile', f'{d}: no shader_files.tsv, so a phone\'s Prepare scans every game file: run one full split with'
+            runtime_bootstrap = any(c[0] == 'runtime_shader_bootstrap' and len(c) > 1 and c[1].isdigit() and int(c[1]) > 0 for c in rows)
+            if not runtime_bootstrap and (not sources or any(c[0] != 'package' and not (len(c) > 4 and c[4].startswith('/glslc_capture/')) for c in sources)):
+                fix.append(('profile', f'{d}: no shader_files.tsv, so a phone's Prepare scans every game file: run one full split with'
                                        f' DM_SPLIT_FILES={d}/shader_files.tsv (CONTRIBUTING.md, "Fast Prepare")'))
         if not blob_exists(head, f'{d}/smoke.tsv'):
             fix.append(('profile', f'{d}/smoke.tsv: a new game needs its boot smoke route: save, keys, reach <frame>@<seconds> from your run'
