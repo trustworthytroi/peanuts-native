@@ -140,7 +140,7 @@ class RuntimeShaderStampTests(unittest.TestCase):
         runner = ["java", "-cp", str(self.classes), "dev.peanuts.build.RuntimeShaderCaptureStateTestRunner",
                   str(capture), str(capture)]
         written = subprocess.run(
-            runner + ["write-progress", "82", "2 shaders captured · 148 of 180 seconds"],
+            runner + ["write-progress", "82", "2 shaders captured, 148 of 180 seconds"],
             check=True, capture_output=True, text=True,
         ).stdout.strip()
         self.assertEqual(written, "WRITTEN")
@@ -148,7 +148,7 @@ class RuntimeShaderStampTests(unittest.TestCase):
         snapshot = subprocess.run(
             runner + ["read-progress"], check=True, capture_output=True, text=True,
         ).stdout.strip()
-        self.assertEqual(snapshot, "82\t2 shaders captured · 148 of 180 seconds")
+        self.assertEqual(snapshot, "82\t2 shaders captured, 148 of 180 seconds")
 
     def test_capture_process_pid_and_background_state(self):
         capture = self.base / "capture-process-state"
