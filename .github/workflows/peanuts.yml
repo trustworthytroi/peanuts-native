@@ -109,7 +109,7 @@ jobs:
           git fetch --no-tags upstream dev
       - name: Check the shared runtime-engine branch with pr_ready
         run: |
-          git fetch --no-tags origin pokemon-runtime-prep
+          git fetch --no-tags origin refs/heads/pokemon-runtime-prep:refs/remotes/origin/pokemon-runtime-prep
           git worktree add "$RUNNER_TEMP/runtime-pr" origin/pokemon-runtime-prep
           (
             cd "$RUNNER_TEMP/runtime-pr"
