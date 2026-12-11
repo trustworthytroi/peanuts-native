@@ -35,4 +35,4 @@ address_space	39
 capture_keys	8:A*45/3
 runtime_shader_bootstrap	2
 shader_groups	/glslc_capture/=runtime /=romfs
-shader_note	Pokémon FireRed Version runtime GLSLC shaders; Android capture outputs found, gameplay coverage pending
+shader_note	Pokémon FireRed Version runtime GLSLC shaders; Android capture outputs found; initial gameplay check reported successful, broader scene coverage unverified
