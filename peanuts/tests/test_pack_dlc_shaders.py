@@ -22,7 +22,7 @@ class PackDlcShaders(unittest.TestCase):
             romfs, exefs, work, out, gdir = t / 'romfs', t / 'exefs', t / 'work', t / 'out', t / 'profile'
             for d in (romfs, exefs, work, out, gdir): d.mkdir()
             a = types.SimpleNamespace(shader_cache=None, shader_pkg=None, shader_python=None, in_process=False, J=1)
-            g = types.SimpleNamespace(id='0100317013770000', dir=gdir)
+            g = types.SimpleNamespace(id='0100317013770000', dir=gdir, get=lambda key, default=None: default)
             seen = []
 
             def run(argv, **kw):
