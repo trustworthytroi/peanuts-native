@@ -16,29 +16,57 @@ import java.util.zip.ZipInputStream;
 public final class RuntimeShaderMap {
     private RuntimeShaderMap() {}
 
-    static boolean compilesAtRunTime(InputStream tools, String titleId) throws IOException {
-        return !runtimeKeys(tools, titleId).isEmpty();
+    private static final class RuntimeInfo {
+        final Set<Long> runtimeKeys = new HashSet<>();
+        int bootstrap;
+        boolean hasFileBasedRows;
     }
 
-    private static Set<Long> runtimeKeys(InputStream tools, String titleId) throws IOException {
-        Set<Long> keys = new HashSet<>();
-        String name = "dm/games/" + titleId + "/shader_map.tsv";
+    /**
+     * Reads the game's runtime shader keys and, for a new all-runtime title, its temporary bootstrap count.
+     * The bootstrap row lets the first on-device build create an empty library, boot the game in capture mode,
+     * and then rebuild from the GLSLC outputs instead of stopping at an empty split.
+     */
+    private static RuntimeInfo readInfo(InputStream tools, String titleId) throws IOException {
+        RuntimeInfo info = new RuntimeInfo();
+        String root = "dm/games/" + titleId + "/";
+        boolean foundMap = false;
         try (ZipInputStream zip = new ZipInputStream(tools)) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
-                if (!name.equals(e.getName())) continue;
+                boolean map = (root + "shader_map.tsv").equals(e.getName());
+                boolean game = (root + "game.tsv").equals(e.getName());
+                if (!map && !game) continue;
                 BufferedReader r = new BufferedReader(new InputStreamReader(zip, StandardCharsets.UTF_8));
                 for (String line; (line = r.readLine()) != null; ) {
-                    if (line.startsWith("#")) continue;
+                    if (line.isEmpty() || line.startsWith("#")) continue;
                     String[] cols = line.split("\t");
-                    if (cols.length >= 5 && cols[4].startsWith("/glslc_capture/")) {
-                        try { keys.add(Long.parseUnsignedLong(cols[3], 16)); }
-                        catch (NumberFormatException ex) { throw new IOException("The app's list for this game is damaged. Install the app again, then tap Retry.\nInvalid run-time shader key in " + name, ex); }
+                    if (map && cols.length >= 5 && cols[0].endsWith(".bin")) {
+                        if (cols[4].startsWith("/glslc_capture/")) {
+                            try { info.runtimeKeys.add(Long.parseUnsignedLong(cols[3], 16)); }
+                            catch (NumberFormatException ex) { throw new IOException("The app's list for this game is damaged. Install the app again, then tap Retry.\nInvalid run-time shader key in " + root + "shader_map.tsv", ex); }
+                        } else {
+                            info.hasFileBasedRows = true;
+                        }
+                    } else if (game && cols.length > 0 && cols[0].equals("runtime_shader_bootstrap")) {
+                        if (cols.length != 2 || info.bootstrap != 0) throw new IOException("The app's list for this game is damaged. Install the app again, then tap Retry.\nInvalid runtime_shader_bootstrap in " + root + "game.tsv");
+                        try { info.bootstrap = Integer.parseInt(cols[1].trim()); }
+                        catch (NumberFormatException ex) { throw new IOException("The app's list for this game is damaged. Install the app again, then tap Retry.\nInvalid runtime_shader_bootstrap in " + root + "game.tsv", ex); }
+                        if (info.bootstrap < 1 || info.bootstrap > 64) throw new IOException("The app's list for this game is damaged. Install the app again, then tap Retry.\nInvalid runtime_shader_bootstrap in " + root + "game.tsv");
                     }
                 }
-                return keys;
+                if (map) foundMap = true;
+                zip.closeEntry();
             }
         }
-        throw new IOException("The app's list for this game is missing. Install the app again, then tap Retry.\n" + titleId);
+        if (!foundMap) throw new IOException("The app's list for this game is missing. Install the app again, then tap Retry.\n" + titleId);
+        if (info.bootstrap > 0 && info.hasFileBasedRows)
+            throw new IOException("Invalid runtime shader bootstrap profile: its shader_map.tsv must be empty or contain only /glslc_capture/ rows.\n" + titleId);
+        return info;
+    }
+
+    static boolean compilesAtRunTime(InputStream tools, String titleId) throws IOException {
+        RuntimeInfo info = readInfo(tools, titleId);
+        return info.bootstrap > 0 || !info.runtimeKeys.isEmpty();
     }
 
     /**
@@ -68,11 +96,27 @@ public final class RuntimeShaderMap {
 
     /** Check the pack itself: an adopted job may have lost its shaders_missing count (issue #81). Reads only the library's entry table. */
     static int missing(InputStream tools, String titleId, File library) throws IOException {
-        return missingKeys(runtimeKeys(tools, titleId), titleId, library);
+        RuntimeInfo info = readInfo(tools, titleId);
+        // A bootstrap count is a minimum, not a completion signal: an early capture may have
+        // produced a menu shader while later scenes still need their own runtime outputs.
+        if (info.bootstrap > 0) return Math.max(0, info.bootstrap - libraryModules(titleId, library));
+        return missingKeys(info.runtimeKeys, titleId, library);
+    }
+
+    static boolean bootstrap(InputStream tools, String titleId) throws IOException {
+        return readInfo(tools, titleId).bootstrap > 0;
+    }
+
+    static int bootstrapMinimum(InputStream tools, String titleId) throws IOException {
+        return readInfo(tools, titleId).bootstrap;
     }
 
     /** A first build may lack only boot-generated outputs; every file-based key must still be present. Null preserves normal failure handling. */
     public static java.util.List<String> missingRuntime(File profile, File found) throws IOException {
+        // A bootstrap profile has no keys until the first capture. Select zero keys for the empty first pass;
+        // after capture, leave the runtime-only split unselected so every captured output is translated.
+        if (bootstrapProfile(profile))
+            return hasShaderRows(found) ? null : java.util.Collections.emptyList();
         Set<String> expected = new HashSet<>(), runtime = new HashSet<>(), have = new HashSet<>();
         for (File file : new File[] {profile, found}) {
             try (BufferedReader r = java.nio.file.Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
@@ -99,6 +143,30 @@ public final class RuntimeShaderMap {
      * (RuntimeShaders) feeds the second pass (PackService.emptySplit, the shaders step; vk_android_delta.py package_keys). A map with one file-based row is not
      */
     public static boolean allRuntime(File profileMap) throws IOException {
+        if (bootstrapProfile(profileMap)) return true;
+        return allRuntimeRows(profileMap);
+    }
+
+    /** A bootstrap profile accepts an empty first split, then runtime-only rows from the capture pass. */
+    public static boolean bootstrapSplit(File profileMap, File found) throws IOException {
+        if (!bootstrapProfile(profileMap)) return false;
+        return !hasShaderRows(found) || allRuntimeRows(found);
+    }
+
+    /** True only after the capture pass has produced one or more runtime GLSLC rows. */
+    public static boolean bootstrapHasCaptured(File profileMap, File found) throws IOException {
+        return bootstrapProfile(profileMap) && hasShaderRows(found) && allRuntimeRows(found);
+    }
+
+    /** A bootstrap can have no profile rows yet, or runtime-only rows, but never mix in file-backed shaders. */
+    private static boolean bootstrapProfile(File profileMap) throws IOException {
+        if (bootstrapCount(profileMap) <= 0) return false;
+        if (hasShaderRows(profileMap) && !allRuntimeRows(profileMap))
+            throw new IOException("Invalid runtime shader bootstrap profile: its shader_map.tsv must be empty or contain only /glslc_capture/ rows.\n" + profileMap);
+        return true;
+    }
+
+    private static boolean allRuntimeRows(File profileMap) throws IOException {
         boolean any = false;
         try (BufferedReader r = java.nio.file.Files.newBufferedReader(profileMap.toPath(), StandardCharsets.UTF_8)) {
             for (String line; (line = r.readLine()) != null; ) {
@@ -111,6 +179,57 @@ public final class RuntimeShaderMap {
         return any;
     }
     // PEANUTS end
+
+    private static int bootstrapCount(File profileMap) throws IOException {
+        File game = new File(profileMap.getParentFile(), "game.tsv");
+        if (!game.isFile()) return 0;
+        int value = 0;
+        try (BufferedReader r = java.nio.file.Files.newBufferedReader(game.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = r.readLine()) != null; ) {
+                if (line.isEmpty() || line.startsWith("#")) continue;
+                String[] cols = line.split("\t");
+                if (cols.length > 0 && cols[0].equals("runtime_shader_bootstrap")) {
+                    if (cols.length != 2 || value != 0) throw new IOException("Invalid runtime_shader_bootstrap in " + game);
+                    try { value = Integer.parseInt(cols[1].trim()); }
+                    catch (NumberFormatException ex) { throw new IOException("Invalid runtime_shader_bootstrap in " + game, ex); }
+                    if (value < 1 || value > 64) throw new IOException("Invalid runtime_shader_bootstrap in " + game);
+                }
+            }
+        }
+        return value;
+    }
+
+    private static boolean hasShaderRows(File map) throws IOException {
+        try (BufferedReader r = java.nio.file.Files.newBufferedReader(map.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = r.readLine()) != null; ) {
+                String[] cols = line.split("\t");
+                if (cols.length >= 5 && cols[0].endsWith(".bin")) return true;
+            }
+        }
+        return false;
+    }
+
+    private static int libraryModules(String titleId, File library) throws IOException {
+        if (library == null || !library.isFile()) return 0;
+        try (RandomAccessFile f = new RandomAccessFile(library, "r")) {
+            if (f.length() < 128 || Integer.reverseBytes(f.readInt()) != 0x4B56534D || Integer.reverseBytes(f.readInt()) != 1)
+                throw new IOException("Cannot read the run-time shader library: " + library.getName());
+            byte[] game = new byte[16]; f.seek(40); f.readFully(game);
+            if (!titleId.equalsIgnoreCase(new String(game, StandardCharsets.US_ASCII)))
+                throw new IOException("The shader library belongs to another game.");
+            f.seek(72);
+            long count = Integer.toUnsignedLong(Integer.reverseBytes(f.readInt()));
+            long offset = Integer.toUnsignedLong(Integer.reverseBytes(f.readInt()));
+            if (offset < 128 || offset > f.length() || count > (f.length() - offset) / 64)
+                throw new IOException("The shader library's entry table is incomplete.");
+            int modules = 0;
+            for (long i = 0; i < count; i++) {
+                f.seek(offset + i * 64 + 17);
+                if (f.readUnsignedByte() != 0) modules++;
+            }
+            return modules;
+        }
+    }
 
     /** The shipped shader map describes the package build, not every registered older game version. */
     static boolean matchesBuild(InputStream tools, String titleId, java.util.List<String> actual) throws IOException {
