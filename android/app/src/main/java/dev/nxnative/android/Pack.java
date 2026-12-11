@@ -274,7 +274,11 @@ final class Pack {
     static String libraryProblem(File dir, String titleId) {
         Profile prof = Profile.of(titleId);
         if (guestVulkan(titleId)) return embeddedShaders(dir, prof);  // PEANUTS: do not accept an unrelated shader library.
-        String kit = keptInputs(dir), inputs = kit != null ? kit : prof == null ? "unknown" : prof.shaderInputs;   // PEANUTS: those of the build kit the pack was built with
+        String kit = keptInputs(dir);
+        // A per-device GLSLC capture has its own shader-table digest. Accept it only when the
+        // pack's marker is bound to this APK's exact base profile; a build kit still takes priority.
+        String runtime = kit == null && prof != null ? RuntimeShaderStamp.inputs(dir, titleId, prof.shaderInputs) : null;
+        String inputs = kit != null ? kit : runtime != null ? runtime : prof == null ? "unknown" : prof.shaderInputs;
         File lib = libraryOf(dir);
         if (lib != null) {
             // Current only with the stamp of this APK's profile inputs, as pack_android.py's library_current asks: a library built from other shader tables
