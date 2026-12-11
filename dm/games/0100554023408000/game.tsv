@@ -1,0 +1,39 @@
+# Pokémon FireRed Version: Switch 1 base-game profile; runtime GLSLC capture, provisional until device evidence is recorded.
+
+# ---- Identity ----
+title_id	0100554023408000
+program_id	0100554023408000
+
+# ---- App ----
+name	Pokémon FireRed Version
+ipa	PokemonFireRedVersion.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v0	Base game (version unverified)	main=6a339fe6032f5ecd91685850803c6eea	subsdk0=cd3cc7e5082efeca93bd5d39ff3c17b9	sdk=8bfebccd6f5c1392597b364b9ab22a8d
+package	v0
+shader_versions	v0
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	FireRed_e.gba
+
+# ---- Memory ----
+# Android bring-up: the rewritten main/subsdk0/sdk images occupy 102 MiB (the host logged modules 0x6600000); 64 MiB default under-reports them. Rounded image + 4 MiB margin = 106 MiB.
+mem_used	0x6a00000
+# guess
+# Android bring-up estimate: 8.25 GB profile block leaves a 3.375 GB guest heap after the 4.375 GB alias, 256 MB module area and 256 MB stack. FireRed/LeafGreen call SetHeapSize(0xC9400000); the previous 5 GB guess left only 128 MB. This is virtual address space, not committed phone RAM.
+mem_reserve	0x210000000
+# guess
+mem_alias	0x118000000
+# the NPDM declares 2 MB of system resource
+sys_resource	0x200000
+# the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
+address_space	39
+
+# ---- Shader split ----
+capture_keys	8:A*45/3
+runtime_shader_bootstrap	2
+shader_groups	/glslc_capture/=runtime /=romfs
+shader_note	Pokémon FireRed Version runtime GLSLC shaders; capture outputs reported during initial bring-up; full scene coverage unverified
