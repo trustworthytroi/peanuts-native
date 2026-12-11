@@ -1,5 +1,7 @@
 package dev.peanuts.build;
 
+import dev.peanuts.ui.PUi;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
@@ -135,7 +137,7 @@ public final class ShaderCapture {
                 try {
                     int percent = Integer.parseInt(snapshot[0]);
                     progress.setProgress(percent);
-                    detail.setText(snapshot[1] + " · " + percent + "%");
+                    detail.setText(PUi.joined(snapshot[1], percent + "%"));
                 } catch (NumberFormatException ignored) { }
             }
             ui.postDelayed(refresh[0], 350);
