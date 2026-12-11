@@ -300,8 +300,8 @@ public final class RuntimeShaderMapTest {
 
         # A bootstrap is only safe for an all-runtime title. Do not silently drop file-backed rows
         # when the capture overlay replaces the shipped shader map.
-        profile.write_text('package\\tindex\\tstage\\tdm_ctl_sha16\\tsource\\n'
-                           'vs_file.bin\\t0\\tvertex\\t3333333333333333\\t/romfs/static.bin\\n')
+        profile.write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n'
+                           'vs_file.bin\t0\tvertex\t3333333333333333\t/romfs/static.bin\n')
         self.assertTrue(self.all_runtime_file(profile).startswith('error: Invalid runtime shader bootstrap profile'))
         mixed_entries = {
             f'dm/games/{title}/game.tsv': game.read_text(),
