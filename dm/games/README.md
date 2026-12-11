@@ -232,6 +232,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [PICROSS S9](010021A0197BA000/README.md) | `010021A0197BA000` | 1.0.0 (base) | 14.3.0 | Unity 2019.4.40f1 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [Pikmin 4](0100B7C00933A000/README.md) | `0100B7C00933A000` | 1.1.1, 2.0.0 | 10.4.8 | Unreal Engine 4.26.2 | NVN |
 | [Pokémon Brilliant Diamond](0100000011D90000/README.md) | `0100000011D90000` | 1.3.0 | 11.4.3 | Unity 2019.4.27f1 IL2CPP | NVN |
+| [Pokémon Leaf Green Version](010034D02340E000/README.md) | `010034D02340E000` | v0 (base) | unknown | GBA emulator (unidentified) | NVN (runtime GLSLC) |
 | [Pokémon Legends: Arceus](01001F5010DFA000/README.md) | `01001F5010DFA000` | 1.1.1 | 11.4.0 | Game Freak's engine (between Sword's and Trinity) | NVN |
 | [Pokémon Legends: Z-A](0100F43008C44000/README.md) | `0100F43008C44000` | 2.0.2 | 19.3.11 | Game Freak's Trinity engine | NVN · [AYN Thor](0100F43008C44000/README.md#peanuts-native-on-android) | <!-- PEANUTS -->
 | [Pokémon: Let's Go, Eevee!](0100187003A36000/README.md) | `0100187003A36000` | 1.0.2 | 5.4.151 | Game Freak's engine (before Sword's) | NVN <!-- PEANUTS: Peanuts-only profile --> |
