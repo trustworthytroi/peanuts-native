@@ -19,6 +19,9 @@ on:
       - "peanuts/tests/test_first_import.py"
       - "peanuts/tests/test_nsp_direct_java.py"
       - "peanuts/tests/test_pack_dlc_shaders.py"
+      - "peanuts/tests/test_pr_ready.py"
+      - "peanuts/scripts/pr_checks.sh"
+      - "peanuts/scripts/pr_ready.py"
       - "peanuts/tests/test_separators.py"
       - "scripts/pack_android.py"
   workflow_dispatch:
