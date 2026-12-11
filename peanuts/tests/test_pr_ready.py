@@ -683,6 +683,17 @@ class PrReady(unittest.TestCase):
         self.assertIn('0400C3F00006E000 is not a Switch 1 title ID', must)
         self.assertNotIn('0100ACD0163D0001: no shader_files.tsv', must)   # every shader is captured at run time: nothing to target
 
+    def test_runtime_shader_bootstrap_profile_needs_no_shader_files(self):
+        gid = '0100ACD0163D0000'
+        self.new_game(gid, shader_files=1)
+        self.write(f'dm/games/{gid}/game.tsv', 'name\tGame\nbuild\tv0\t1.0.0\tmain=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'
+                                               'package\tv0\nshader_note\truntime GLSLC\nruntime_shader_bootstrap\t2\n')
+        self.write(f'dm/games/{gid}/shader_map.tsv', '# kind: evidence\npackage\tindex\tstage\tdm_ctl_sha16\tsource\n')
+        self.commit('runtime GLSLC bootstrap profile with an empty initial map')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('no shader_files.tsv', must)
+
     def test_run_logs(self):
         self.new_game()
         self.commit('a new game')
