@@ -130,7 +130,7 @@ KNOWN_GAME_KEYS = {
     'option', 'option_group', 'option_patch', 'package', 'perf_mode', 'present_interval', 'program_id',
     'push_desc_qcom_old', 'recommend', 'render_base', 'render_cond', 'res_preset',
     'res_preset_from', 'romfs_check', 'romfs_marker', 'romfs_substitute', 'sb_gw', 'scene_arg', 'scene_output', 'scene_scale',
-    'scene_scale_palette', 'shader_groups', 'shader_key_skip', 'shader_note', 'shader_versions', 'skip_layers',
+    'scene_scale_palette', 'shader_groups', 'shader_key_skip', 'shader_note', 'shader_versions', 'runtime_shader_bootstrap', 'skip_layers',
     'stdalloc_cap', 'subgroup_one_lane', 'sys_resource', 'tex_dirty_upload', 'tex_flush_upload',
     'tex_soft', 'thermal_cap', 'title_id', 'ue_fps_cvar', 'ue_texture_pool', 'variant', 'variant_romfs', 'vconv_range',
     'window_fn', 'zip_store',
