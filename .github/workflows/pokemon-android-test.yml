@@ -14,6 +14,13 @@ on:
       - "peanuts/tests/test_runtime_profile_overlay.py"
       - "peanuts/tests/test_runtime_shader_stamp.py"
       - "peanuts/tests/test_build_pack_destination.py"
+      - "peanuts/tests/test_address_space.py"
+      - "peanuts/tests/test_build_percent.py"
+      - "peanuts/tests/test_first_import.py"
+      - "peanuts/tests/test_nsp_direct_java.py"
+      - "peanuts/tests/test_pack_dlc_shaders.py"
+      - "peanuts/tests/test_separators.py"
+      - "scripts/pack_android.py"
   workflow_dispatch:
 
 permissions:
@@ -102,6 +109,15 @@ jobs:
 
       - name: Test selected Build destination for pack output
         run: python3 peanuts/tests/test_build_pack_destination.py
+
+      - name: Test profile and build integration regressions
+        run: |
+          python3 peanuts/tests/test_address_space.py
+          python3 peanuts/tests/test_build_percent.py
+          python3 peanuts/tests/test_first_import.py
+          python3 peanuts/tests/test_nsp_direct_java.py
+          python3 peanuts/tests/test_pack_dlc_shaders.py
+          python3 peanuts/tests/test_separators.py
 
       - name: Build the native on-device packer stage
         run: zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/peanuts-ondevice"
