@@ -1167,9 +1167,9 @@ def require_shaders(g):
     try:
         bootstrap_count = int(g.get('runtime_shader_bootstrap', '0'))
     except (TypeError, ValueError):
-        raise Error(f'profile {g.id} has an invalid runtime_shader_bootstrap value: expected 0–64')
+        raise Error(f'profile {g.id} has an invalid runtime_shader_bootstrap value: expected 0 to 64')
     if not 0 <= bootstrap_count <= 64:
-        raise Error(f'profile {g.id} has an invalid runtime_shader_bootstrap value: expected 0–64')
+        raise Error(f'profile {g.id} has an invalid runtime_shader_bootstrap value: expected 0 to 64')
     bootstrap_profile = bootstrap_count > 0
     if f.is_file() and not map_keys(f) and not no_nvn_shaders(g) and not bootstrap_profile:
         raise Error(f'the profile {g.id} has no shader in its shader_map.tsv, and does not say that the game has none: its shader library would be empty, and the game '
