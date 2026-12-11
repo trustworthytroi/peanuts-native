@@ -185,7 +185,7 @@ final class RuntimeShaders {
                 if (seen && !foreground) {
                     detail = "Graphics capture paused — reopen Peanuts Native to resume";
                 } else if (bootstrap) {
-                    detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d shaders captured · %d of %d seconds", have, activeMs / 1000, BOOTSTRAP_CAPTURE_MS / 1000);
+                    detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d shaders captured — %d of %d seconds", have, activeMs / 1000, BOOTSTRAP_CAPTURE_MS / 1000);
                 } else {
                     detail = String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need);
                 }
