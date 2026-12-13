@@ -19,10 +19,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - name: Check out this source branch
-        uses: actions/checkout@v4
+      - name: Check out the 0.1.11 source branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.ref_name }}
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Confirm exact 0.1.11 source base
         shell: bash
@@ -32,11 +34,15 @@ jobs:
           echo "Peanut Native source base: $BASE"
           git log -1 --format='Workflow commit: %H%nParent: %P%nSubject: %s'
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh ninja-build cmake curl unzip zip openjdk-21-jdk
+
+      - name: Set up Java 21
+        run: |
+          echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64" >> "$GITHUB_ENV"
+          echo "/usr/lib/jvm/java-21-openjdk-amd64/bin" >> "$GITHUB_PATH"
 
       - name: Set up Python 3.14
         uses: actions/setup-python@v5
@@ -44,32 +50,34 @@ jobs:
           python-version: '3.14'
 
       - name: Set up .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: '10.0.x'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install native build tools and Android NDK
+      - name: Install Android SDK and NDK
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y zsh ninja-build cmake curl zip unzip pkg-config build-essential
-          sdkmanager --install \
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -1)"
+          test -n "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT"; exit 1; }
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
             "cmake;3.22.1" \
             "ndk;28.2.13676358"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          printf 'sdk.dir=%s\n' "$SDK_ROOT" > android/local.properties
 
       - name: Install Python build helper
         run: python -m pip install --upgrade pip fonttools
 
       - name: Build the native on-device packer stage
-        shell: bash
-        run: |
-          zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/troi-native-stage"
+        run: zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/troi-native-stage"
 
       - name: Configure release signing when repository secrets are available
         shell: bash
@@ -87,23 +95,23 @@ jobs:
               echo "NX_SIGN_PASS=$SIGN_PASS"
               echo "TROI_RELEASE_SIGNING=true"
             } >> "$GITHUB_ENV"
-            echo "A repository release signing key is configured."
+            echo "Using the repository's release signing key."
           else
-            echo "Release signing secrets are not all configured; the APK will use the CI debug key."
+            echo "Release secrets are not all configured; using the CI debug signing key."
             echo "TROI_RELEASE_SIGNING=false" >> "$GITHUB_ENV"
           fi
 
       - name: Build Troi Native from the source tree
-        working-directory: android
+        working-directory: android/app
         shell: bash
         run: |
           ARGS=(
+            -PnxPackStage="$RUNNER_TEMP/troi-native-stage/stage"
             -PnxApp=peanuts
             -PnxAppId=troi011
             -PnxLabel="Troi Native"
             -PnxVersion=0.1.11
             -PnxVersionCode=101100
-            -PnxPackStage="$RUNNER_TEMP/troi-native-stage/stage"
           )
           if [[ "$TROI_RELEASE_SIGNING" == "true" ]]; then
             ARGS+=(-PnxRelease=true)
@@ -119,7 +127,7 @@ jobs:
       - name: Verify package, version, label, signature and alignment
         shell: bash
         run: |
-          APK="android/out/troi/TroiNative-0.1.11.apk"
+          APK="android/app/out/troi/TroiNative-0.1.11.apk"
           test -s "$APK"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
@@ -132,10 +140,10 @@ jobs:
           sha256sum "$APK"
 
       - name: Upload Troi Native APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: TroiNative-0.1.11
-          path: android/out/troi/TroiNative-0.1.11.apk
+          path: android/app/out/troi/TroiNative-0.1.11.apk
           if-no-files-found: error
           retention-days: 30
 
