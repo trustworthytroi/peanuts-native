@@ -58,3 +58,8 @@ fps_lock	731ae9feaa0c8856657f5123951cf2d2	fps_f64	0xda67198/0x8	2	0	FIFA frame r
 # rows that prove wrong, and list the game in peanuts/aspect-tested.tsv once a device has shown the rest right (the note says what was seen).
 aspect_plan	570dc9f1750fa7ea9df20b95b482d039	ratio_f32	m0xbf36794	398ee33f
 # PEANUTS end
+
+# Android FC27 A/B: avoid file-backed shader-pool page-ins on low-RAM phones.
+# The 2026-12-16 Vivo T3 Pro log showed major page faults during file reads;
+# DM_MEM_FILEBACK=1 in env.txt can override this game-specific default.
+mem_fileback	off
