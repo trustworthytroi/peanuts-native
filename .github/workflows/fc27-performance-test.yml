@@ -1,0 +1,81 @@
+name: FC27 isolated performance test APK
+
+on:
+  push:
+    branches:
+      - test/fc27-isolated-apk
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fc27-isolated-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build isolated FC27 test APK
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Checkout the tested 0.2.2.1 source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install \
+            "platforms;android-36" \
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$SDK/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+
+      - name: Install .NET 10 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --channel 10.0 --quality GA --install-dir "$HOME/.dotnet"
+          echo "$HOME/.dotnet" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$HOME/.dotnet" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$GITHUB_ENV"
+          "$HOME/.dotnet/dotnet" --list-sdks
+
+      - name: Build the Android packer stage
+        shell: zsh {0}
+        run: |
+          zsh android/ondevice/build.sh "$RUNNER_TEMP/fc27-test-build"
+
+      - name: Build the separate-package APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd android/app
+          ./gradlew --no-daemon \
+            -PnxPackStage="$RUNNER_TEMP/fc27-test-build/stage" \
+            -PnxApp=fc27test \
+            -PnxLabel="Peanuts Native FC27 Test" \
+            -PnxGames=0100C49025D3E000 \
+            -PnxVersion=0.2.2.1 \
+            apk
+          test -s out/nxnative-android-fc27test.apk
+          ls -lh out/nxnative-android-fc27test.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: peanuts-native-fc27-performance-test
+          path: android/app/out/nxnative-android-fc27test.apk
+          if-no-files-found: error
+          retention-days: 14
