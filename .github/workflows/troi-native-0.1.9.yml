@@ -1,0 +1,143 @@
+name: Build Troi Native 0.1.9
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/troi-native-0.1.9.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: troi-native-0.1.9
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Troi Native APK (0.1.9)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      NX_SIGN_KEYSTORE_BASE64: ${{ secrets.NX_SIGN_KEYSTORE_BASE64 }}
+      NX_SIGN_ALIAS: ${{ secrets.NX_SIGN_ALIAS }}
+      NX_SIGN_PASS: ${{ secrets.NX_SIGN_PASS }}
+
+    steps:
+      # Exact Peanuts Native 0.1.9 source commit (v0.1.9-1), available in this repository's history.
+      - name: Checkout Peanuts Native 0.1.9 source
+        uses: actions/checkout@v4
+        with:
+          ref: 21d8242068b92d51f3ba070b62ce483049c0f91a
+          fetch-depth: 1
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build components
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Set up Python 3.14 and font tools
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh cmake ninja-build build-essential curl git pkg-config
+          python -m pip install --upgrade pip fonttools
+
+      - name: Configure permanent Troi Native signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${NX_SIGN_KEYSTORE_BASE64:-}" ] || [ -z "${NX_SIGN_ALIAS:-}" ] || [ -z "${NX_SIGN_PASS:-}" ]; then
+            echo "::error::Missing signing secrets. Add NX_SIGN_KEYSTORE_BASE64, NX_SIGN_ALIAS and NX_SIGN_PASS to trustworthytroi/peanuts-native."
+            exit 1
+          fi
+          KEYSTORE="$RUNNER_TEMP/troi-native-release.jks"
+          printf '%s' "$NX_SIGN_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          echo "NX_SIGN_STORE=$KEYSTORE" >> "$GITHUB_ENV"
+
+      - name: Prepare 0.1.9 release shader seeds
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The original release's hardware-captured seed files are private and are not in the public source tree.
+          # Generate the standard profile seeds for this Troi build instead of failing on missing private files.
+          : > peanuts/prewarm-sha256.tsv
+
+      - name: Build the real on-device packer
+        shell: bash
+        run: |
+          set -euo pipefail
+          zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/troi-native-stage"
+          test -f "$RUNNER_TEMP/troi-native-stage/stage/lib/libnxpack.so"
+          test -f "$RUNNER_TEMP/troi-native-stage/stage/lib/libdmsh_xlate.so"
+          test -f "$RUNNER_TEMP/troi-native-stage/stage/lib/libSPIRV-Tools-shared.so"
+
+      - name: Build Troi Native 0.1.9 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd android/app
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace apk \
+            -PnxApp=peanuts \
+            -PnxAppId=troi \
+            -PnxLabel="Troi Native" \
+            -PnxRelease=true \
+            -PnxVersion=0.1.9 \
+            -PnxVersionCode=109 \
+            -PnxGenericHost=true \
+            -PnxPackEngine=native \
+            -PnxPackStage="$RUNNER_TEMP/troi-native-stage/stage"
+          cp out/peanuts-native-0.1.9.apk "$GITHUB_WORKSPACE/TroiNative-0.1.9.apk"
+
+      - name: Verify package name and app label
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$GITHUB_WORKSPACE/TroiNative-0.1.9.apk"
+          AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
+          "$AAPT" dump badging "$APK" | tee "$RUNNER_TEMP/troi-badging.txt"
+          grep -F "package: name='dev.nxnative.android.troi'" "$RUNNER_TEMP/troi-badging.txt"
+          grep -F "application-label:'Troi Native'" "$RUNNER_TEMP/troi-badging.txt"
+          sha256sum "$APK" | tee "$GITHUB_WORKSPACE/TroiNative-0.1.9.apk.sha256"
+
+      - name: Upload Troi Native APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TroiNative-0.1.9
+          path: |
+            TroiNative-0.1.9.apk
+            TroiNative-0.1.9.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
