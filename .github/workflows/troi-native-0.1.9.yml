@@ -16,14 +16,9 @@ concurrency:
 
 jobs:
   build:
-    name: Build Troi Native APK (0.1.9)
+    name: Build Troi Native APK (0.1.9, debug-signed)
     runs-on: ubuntu-24.04
     timeout-minutes: 240
-    env:
-      NX_SIGN_KEYSTORE_BASE64: ${{ secrets.NX_SIGN_KEYSTORE_BASE64 }}
-      NX_SIGN_ALIAS: ${{ secrets.NX_SIGN_ALIAS }}
-      NX_SIGN_PASS: ${{ secrets.NX_SIGN_PASS }}
-
     steps:
       # Exact Peanuts Native 0.1.9 source commit (v0.1.9-1), available in this repository's history.
       - name: Checkout Peanuts Native 0.1.9 source
@@ -75,20 +70,6 @@ jobs:
           sudo apt-get install -y zsh cmake ninja-build build-essential curl git pkg-config
           python -m pip install --upgrade pip fonttools
 
-      - name: Configure permanent Troi Native signing key
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${NX_SIGN_KEYSTORE_BASE64:-}" ] || [ -z "${NX_SIGN_ALIAS:-}" ] || [ -z "${NX_SIGN_PASS:-}" ]; then
-            echo "::error::Missing signing secrets. Add NX_SIGN_KEYSTORE_BASE64, NX_SIGN_ALIAS and NX_SIGN_PASS to trustworthytroi/peanuts-native."
-            exit 1
-          fi
-          KEYSTORE="$RUNNER_TEMP/troi-native-release.jks"
-          printf '%s' "$NX_SIGN_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-          test -s "$KEYSTORE"
-          chmod 600 "$KEYSTORE"
-          echo "NX_SIGN_STORE=$KEYSTORE" >> "$GITHUB_ENV"
-
       - name: Prepare 0.1.9 release shader seeds
         shell: bash
         run: |
@@ -106,7 +87,7 @@ jobs:
           test -f "$RUNNER_TEMP/troi-native-stage/stage/lib/libdmsh_xlate.so"
           test -f "$RUNNER_TEMP/troi-native-stage/stage/lib/libSPIRV-Tools-shared.so"
 
-      - name: Build Troi Native 0.1.9 APK
+      - name: Build Troi Native 0.1.9 APK (Android debug key)
         shell: bash
         run: |
           set -euo pipefail
@@ -116,7 +97,7 @@ jobs:
             -PnxApp=peanuts \
             -PnxAppId=troi \
             -PnxLabel="Troi Native" \
-            -PnxRelease=true \
+            -PnxRelease=false \
             -PnxVersion=0.1.9 \
             -PnxVersionCode=109 \
             -PnxGenericHost=true \
