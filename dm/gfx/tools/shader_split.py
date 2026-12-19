@@ -3778,8 +3778,10 @@ def rdr1_rpf6_shaders(path, rel, found):
                     })
                     decoded = bytearray()
                     cursor = at
-                    while cursor < size and not decoder.eof:
+                    while not decoder.eof:
                         if decoder.needs_input:
+                            if cursor >= size:
+                                break
                             end = min(cursor + input_chunk, size)
                             source = data[cursor:end]
                             cursor = end
@@ -3790,8 +3792,7 @@ def rdr1_rpf6_shaders(path, rel, found):
                             break
                         chunk = decoder.decompress(source, max_length=remaining)
                         decoded.extend(chunk)
-                        if not chunk and (decoder.needs_input and cursor >= size
-                                          or not decoder.needs_input and not decoder.eof):
+                        if not chunk and not decoder.eof:
                             break
                     if not decoder.eof or len(decoded) > max_decoded:
                         continue
