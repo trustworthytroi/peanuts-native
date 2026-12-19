@@ -3787,7 +3787,6 @@ def rdr1_rpf6_shaders(path, rel, found):
                         continue
                     found.extend(rdr1_rgxd_shaders(bytes(decoded), f'/{rel}#ZSTD@{at:#x}'))
                     # Do not search compressed-frame contents for another frame.
-                    pos = cursor - (chunk_size - (cursor - at) % chunk_size) if False else at + 4
                     # The next search is advanced to the decoder's consumed input
                     # position; unused_data marks bytes belonging to the next frame.
                     unused = getattr(decoder, 'unused_data', b'')
@@ -4697,7 +4696,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     with pool(J, common, {}, zdicts, direct) as ex:   # PEANUTS: direct param above
         n = len(big) + len(files)
         results += pooled(ex, big, n, cache=cache)   # PEANUTS begin: the files with pn; when a file scanned to check differs, all of them scanned again
-        try: results += pooled(ex, files, n, len(big), chunk=16, cache=cache, pn=pn)
+        try: results += pooled(ex, files, n, len(big), chunk=1, cache=cache, pn=pn)
         except Exception as e:
             if not (pnm and isinstance(e, pnm.Stale)): raise
             pn.forget(cache); results += pooled(ex, files, n, len(big), chunk=16, cache=cache)   # PEANUTS end
