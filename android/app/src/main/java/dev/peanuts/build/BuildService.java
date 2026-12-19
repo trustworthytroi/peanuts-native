@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -167,7 +168,8 @@ public final class BuildService extends Service {
         BuildQueue q = BuildPipeline.queue(this);
         try {
             BuildQueue.Item next = q.running() != null ? q.running() : q.next();
-            startForeground(NOTE, next == null ? note(0, "Starting") : worker == null ? note(next, 0, "Starting") : current(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            startForeground(NOTE, next == null ? note(0, "Starting") : worker == null ? note(next, 0, "Starting") : current(),
+                    Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } catch (RuntimeException e) {   // ForegroundServiceStartNotAllowedException, or the manifest lacks the service type
             Log.w(TAG, "startForeground refused: " + e);
             BuildQueue.Item next = q.next();
