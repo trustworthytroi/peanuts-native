@@ -3764,6 +3764,9 @@ def rdr1_rpf6_shaders(path, rel, found):
             size = len(data)
             max_decoded = 64 << 20
             input_chunk = 64 << 10
+            frame_count = 0
+            shader_count = len(found)
+            print(f'rpf6: scanning /{rel} ({size:,} bytes)', flush=True)
             while pos <= size - len(ZSTD_MAGIC):
                 at = data.find(ZSTD_MAGIC, pos)
                 if at < 0:
@@ -3787,7 +3790,8 @@ def rdr1_rpf6_shaders(path, rel, found):
                             break
                         chunk = decoder.decompress(source, max_length=remaining)
                         decoded.extend(chunk)
-                        if not chunk and decoder.needs_input and cursor >= size:
+                        if not chunk and (decoder.needs_input and cursor >= size
+                                          or not decoder.needs_input and not decoder.eof):
                             break
                     if not decoder.eof or len(decoded) > max_decoded:
                         continue
@@ -3795,11 +3799,13 @@ def rdr1_rpf6_shaders(path, rel, found):
                     continue
                 if not decoded.startswith(b'rgxd'):
                     continue
+                frame_count += 1
                 found.extend(rdr1_rgxd_shaders(decoded, f'/{rel}#ZSTD@{at:#x}'))
                 # Skip the consumed frame, not its possibly huge trailing archive data.
                 consumed = cursor - at - len(decoder.unused_data)
                 if consumed > 0:
                     pos = max(pos, at + consumed)
+            print(f'rpf6: /{rel}: {frame_count} RGXD frames, {len(found) - shader_count} shaders', flush=True)
 
 def rdr1_pkd_shaders(d,rel):
     import struct,zlib
