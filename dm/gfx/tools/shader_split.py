@@ -3728,12 +3728,66 @@ def fzlc_shaders(path, label):
     return glslc_shaders(b''.join(parts), label, need=False)
 # PEANUTS(upstream-candidate) end
 
+
+# RAGE RPF6 / Double Eleven PKD shader readers (Red Dead Redemption).
+def rdr1_rgxd_shaders(d, label):
+    import re, struct
+    out = []
+    for m in re.finditer(re.escape(CTL_MAGIC), d):
+        c=m.start()
+        if c+0x708>len(d): continue
+        n=struct.unpack_from('<I',d,c+0x704)[0]; h=c-n-12
+        if h<0 or d[h:h+4]!=b'\x91\x68\x86\x19' or struct.unpack_from('<I',d,h+4)[0]!=n: continue
+        nctl=struct.unpack_from('<I',d,h+8)[0]
+        if nctl<0x708 or c+nctl>len(d): continue
+        ctl,code=d[c:c+nctl],d[c-n:c]; st=glslc_stage(ctl,code)
+        why=check(label,st,ctl,code) if st else 'no stage'
+        if not why: out.append((f'{label}#RGXD@{h:#x}',st,ctl,code))
+        else: print(f'[RED] {label} program @{h:#x}: {why}; left out',flush=True)
+    return out
+
+def rdr1_rpf6_shaders(path,rel,found):
+    import re,mmap
+    z=zstd_mod()
+    with open(path,'rb') as f,mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as d:
+        for m in re.finditer(re.escape(ZSTD_MAGIC),d):
+            o=m.start()
+            try:
+                dec=z.ZstdDecompressor()
+                if dec.decompress(d[o:o+0x10000],max_length=4)!=b'rgxd': continue
+                dec,out,p=z.ZstdDecompressor(),[],o
+                while not dec.eof and p<len(d) and sum(map(len,out))<=(64<<20):
+                    out.append(dec.decompress(d[p:p+(1<<20)])); p+=1<<20
+            except z.ZstdError: continue
+            if dec.eof: found.extend(rdr1_rgxd_shaders(b''.join(out),f'/{rel}#ZSTD@{o:#x}'))
+
+def rdr1_pkd_shaders(d,rel):
+    import struct,zlib
+    found,o,v=[],12,memoryview(d)
+    if len(d)<12: return found
+    for _ in range(struct.unpack_from('<I',d,8)[0]):
+        z=zlib.decompressobj()
+        try: member=z.decompress(v[o:])
+        except zlib.error:
+            red(f'/{rel}: PKD member at {o:#x} is not zlib; remaining members skipped'); break
+        if not z.eof:
+            red(f'/{rel}: PKD member at {o:#x} ends early; remaining members skipped'); break
+        if b'\x91\x68\x86\x19' in member: found.extend(glslc_shaders(member,f'/{rel}#ZLIB@{o:#x}',need=False))
+        o=len(d)-len(z.unused_data)
+    return found
+
 def scan_file_in(args):
     path, rel = args[:2]
     stem, ext = os.path.splitext(path)
     if ext in ('.data', '.patch', '.debug', '.nxpc') and os.path.exists(stem + '.dict'): return rel, {}, set(), {}   # read through its Next Level Games index (nlg_shaders)
     with open(path, 'rb') as f: head = f.read(16)
     found = Shaders(); trees = {}
+    if head[:4] == b'RPF6':
+        rdr1_rpf6_shaders(path, rel, found)
+        return rel, uniq_keys(found), var_pairs(found), trees
+    if head[:8] == b'\x03\x00\x00\x00\x00\x00\x00\x00' and rel.endswith('.pkdswitch'):
+        with open(path, 'rb') as f: found += rdr1_pkd_shaders(f.read(), rel)
+        return rel, uniq_keys(found), var_pairs(found), trees
     if head[:12] == VFS3:   # PEANUTS: a Level-5 VFS3 archive (vfs3_members): its shader members, each checked against its extension
         with open(path, 'rb') as f:
             for name, data in vfs3_members(f, rel):
