@@ -13,6 +13,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -41,7 +42,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The on-device job (ONDEVICE.md "The service and the screen"): a foreground service of type dataSync in its own process (:pack), started by the launcher's
+ * The on-device job (ONDEVICE.md "The service and the screen"): a foreground service in its own process (:pack), started by the launcher's
  * "Prepare game". It runs the job's steps in order on one worker thread with a partial wake lock, posts an ongoing notification with the step's progress and a
  * Pause action, and goes on when the app is swiped away. Every change goes to job.json, so a killed process loses at most the step in hand (the translation not even
  * that): START_STICKY brings the service back and it resumes a job that was running; the launcher's Resume does the same after a reboot or a force stop.
@@ -53,7 +54,7 @@ import java.util.regex.Pattern;
  *     thermal headroom and the battery. A heat pause offers Go on anyway (ACTION_GO_ON: the card and the notification), which lifts it while this service runs the job.
  *     PEANUTS (#803): a heat pause interrupts only a step that keeps what it did (PackPolicy.heatStops); the others are held where they are (hold) and go on
  *     from there, and it goes on at LIGHT or better, or at MODERATE after PackPolicy.COOL_MS.</li>
- * <li>Android 14+'s 6 hours a day for dataSync services (onTimeout): paused like Pause, reason "timeout"; the launcher's Resume, once the app is open, goes on.</li>
+ * <li>Android 14+: specialUse is used for this user-started local build (not network data sync); older releases use dataSync.</li>
  * </ul>
  * The launcher binds with a Messenger (MSG_REGISTER with replyTo) and gets MSG_STATE messages, data "job" = job.json's text, as the job changes.
  */
@@ -217,7 +218,7 @@ public final class PackService extends Service {
         }
         if (checkAsked && !check && (worker == null || !worker.isAlive())) {
             // a check's start that runs nothing (found in review, twice):
-            // - with no job: upstream's startForeground(j), refused (a start from the background, the dataSync limit), marked a job that is not done paused
+            // - with no job: upstream's startForeground(j), refused (a start from the background), marked a job that is not done paused
             //   "refused", and a build whose job.json that was just then (its own start right behind) stopped with "Preparing paused";
             // - under the check's own notification, which no build's is: under NOTE it took a failed or finished build's away;
             // - while a worker's end is still to post (finished, checkKept's): that post decides the foreground and the service. Answered under the notification
@@ -225,7 +226,7 @@ public final class PackService extends Service {
             //   the background, and a service that stops with a foreground start unanswered ends the process
             boolean ending = worker != null;
             int id = ending && !checkRunning ? NOTE : NOTE_CHECK;   // a job's end to post: its notification is the one in the foreground
-            try { startForeground(id, id == NOTE ? note(job) : note((Job) null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC); }
+            try { startForeground(id, id == NOTE ? note(job) : note((Job) null), foregroundServiceType()); }
             catch (RuntimeException e) { Log.w(TAG, "check: startForeground refused: " + e); }
             if (!ending) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(startId); }
             return START_NOT_STICKY;
@@ -262,7 +263,7 @@ public final class PackService extends Service {
             if (check) {
                 checking = false;
                 boolean waiting = !afterUpgrade.isEmpty();   // a job's start waits already: its notification stays in the foreground, and the service with it
-                try { startForeground(waiting ? NOTE : NOTE_CHECK, note(waiting ? job : null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC); } catch (RuntimeException e) { Log.w(TAG, "check: startForeground refused: " + e); }
+                try { startForeground(waiting ? NOTE : NOTE_CHECK, note(waiting ? job : null), foregroundServiceType()); } catch (RuntimeException e) { Log.w(TAG, "check: startForeground refused: " + e); }
                 if (!waiting) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(startId); }
                 return START_NOT_STICKY;
             }
@@ -342,7 +343,7 @@ public final class PackService extends Service {
         return START_STICKY;
     }
 
-    /** Android 14+'s daily dataSync limit (6 h): pause cleanly and stop within the seconds Android gives (else it ends the app) */
+    /** Legacy dataSync timeout fallback; Android 14+ uses specialUse for this local build. */
     @Override public void onTimeout(int startId, int fgsType) {
         Job j = job;
         stepLog(j, "pausing: timeout: Android's daily limit for background work (6 h of dataSync) is reached; " + readings());
@@ -362,10 +363,17 @@ public final class PackService extends Service {
         stopSelf();
     }
 
+    /** Local game-file processing is not network sync: avoid Android 14+'s six-hour dataSync quota. */
+    private static int foregroundServiceType() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+    }
+
     private boolean startForeground(Job j) {
         try {
             // PEANUTS: the check's own notification from its start to its end's post (checkRunning: its finally clears `checking`, then works on for seconds)
-            startForeground(checking || checkRunning ? NOTE_CHECK : NOTE, note(j), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            startForeground(checking || checkRunning ? NOTE_CHECK : NOTE, note(j), foregroundServiceType());
             if (!checking && !checkRunning) nm.cancel(NOTE_CHECK);   // PEANUTS: a job that took the service from the check: the check's goes (Android cancels it too when the foreground id changes)
             return true;
         } catch (RuntimeException e) {   // ForegroundServiceStartNotAllowedException, or the type's time limit used up
