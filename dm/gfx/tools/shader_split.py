@@ -3747,10 +3747,11 @@ def rdr1_rgxd_shaders(d, label):
     return out
 
 def rdr1_rpf6_shaders(path, rel, found):
-    """Read RAGE RPF6 shader frames using the Python 3.14 compression.zstd API.
+    """Read RAGE RPF6 shader frames using Python 3.14 compression.zstd.
 
-    compression.zstd exposes one-shot decompress(), not decompressobj().
-    Search each frame magic and let the decoder ignore trailing archive bytes.
+    Feed the archive tail to the incremental decoder: it stops at the first
+    frame and exposes following archive bytes as unused_data. max_length keeps
+    candidate shader payloads bounded without using the python-zstandard API.
     """
     import mmap
     zstd = zstd_mod()
@@ -3769,12 +3770,27 @@ def rdr1_rpf6_shaders(path, rel, found):
                         break
                     pos = at + len(ZSTD_MAGIC)
                     try:
-                        decoded = zstd.ZstdDecompressor().decompress(
-                            view[at:], max_output_size=max_decoded,
-                            allow_extra_data=True)
-                    except (zstd.ZstdError, ValueError):
+                        decoder = zstd.ZstdDecompressor(options={
+                            zstd.DecompressionParameter.window_log_max: 27
+                        })
+                        decoded = bytearray()
+                        chunk = decoder.decompress(view[at:], max_length=max_decoded + 1)
+                        decoded.extend(chunk)
+                        while (not decoder.eof and not decoder.needs_input
+                               and len(decoded) <= max_decoded):
+                            remaining = max_decoded + 1 - len(decoded)
+                            if remaining <= 0:
+                                break
+                            chunk = decoder.decompress(b'', max_length=remaining)
+                            if not chunk and not decoder.eof:
+                                break
+                            decoded.extend(chunk)
+                        if not decoder.eof or len(decoded) > max_decoded:
+                            continue
+                        decoded = bytes(decoded)
+                    except (zstd.ZstdError, ValueError, EOFError):
                         continue
-                    if len(decoded) > max_decoded or not decoded.startswith(b'rgxd'):
+                    if not decoded.startswith(b'rgxd'):
                         continue
                     found.extend(rdr1_rgxd_shaders(decoded, f'/{rel}#ZSTD@{at:#x}'))
             finally:
