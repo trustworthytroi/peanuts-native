@@ -29,11 +29,20 @@ jobs:
       - name: Install Android SDK and native build tools
         run: |
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          sudo apt-get update
+          sudo apt-get install -y zsh ninja-build
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build on-device packer stage
+        run: |
+          zsh android/ondevice/build.sh "$RUNNER_TEMP/nxpack" all
       - name: Build Troi Native debug APK
         working-directory: android/app
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug -PnxGenericHost=true -PnxVersion=0.1.9-rdr1 -PnxVersionCode=109
+          ./gradlew --no-daemon assembleDebug -PnxGenericHost=true -PnxPackStage="$RUNNER_TEMP/nxpack/stage" -PnxVersion=0.1.9-rdr1 -PnxVersionCode=109
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
