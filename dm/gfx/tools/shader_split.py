@@ -3728,12 +3728,120 @@ def fzlc_shaders(path, label):
     return glslc_shaders(b''.join(parts), label, need=False)
 # PEANUTS(upstream-candidate) end
 
+
+# RAGE RPF6 / Double Eleven PKD shader readers (Red Dead Redemption).
+def rdr1_rgxd_shaders(d, label):
+    import re, struct
+    out = []
+    for m in re.finditer(re.escape(CTL_MAGIC), d):
+        c=m.start()
+        if c+0x708>len(d): continue
+        n=struct.unpack_from('<I',d,c+0x704)[0]; h=c-n-12
+        if h<0 or d[h:h+4]!=b'\x91\x68\x86\x19' or struct.unpack_from('<I',d,h+4)[0]!=n: continue
+        nctl=struct.unpack_from('<I',d,h+8)[0]
+        if nctl<0x708 or c+nctl>len(d): continue
+        ctl,code=d[c:c+nctl],d[c-n:c]; st=glslc_stage(ctl,code)
+        why=check(label,st,ctl,code) if st else 'no stage'
+        if not why: out.append((f'{label}#RGXD@{h:#x}',st,ctl,code))
+        else: print(f'[RED] {label} program @{h:#x}: {why}; left out',flush=True)
+    return out
+
+def rdr1_rpf6_shaders(path, rel, found):
+    """Stream RAGE RPF6 shader frames without mapping or reading the whole archive.
+
+    RDR1's shaders.rpf can be large. mmap of the entire archive caused the
+    Android pack process to be killed on memory-constrained devices. Search in
+    bounded blocks and feed only bounded input chunks to Python 3.14's
+    incremental compression.zstd decoder.
+    """
+    zstd = zstd_mod()
+    with open(path, 'rb') as f:
+        size = os.fstat(f.fileno()).st_size
+        if size == 0:
+            return
+        scan_at = 0
+        search_chunk = 4 << 20
+        input_chunk = 64 << 10
+        max_decoded = 64 << 20
+        frame_count = 0
+        shader_count = len(found)
+        print(f'rpf6: scanning /{rel} ({size:,} bytes)', flush=True)
+        while scan_at <= size - len(ZSTD_MAGIC):
+            f.seek(scan_at)
+            block = f.read(min(search_chunk + len(ZSTD_MAGIC) - 1, size - scan_at))
+            offset = block.find(ZSTD_MAGIC)
+            if offset < 0:
+                if len(block) <= len(ZSTD_MAGIC) - 1:
+                    break
+                scan_at += len(block) - (len(ZSTD_MAGIC) - 1)
+                continue
+
+            at = scan_at + offset
+            scan_at = at + len(ZSTD_MAGIC)
+            try:
+                decoder = zstd.ZstdDecompressor(options={
+                    zstd.DecompressionParameter.window_log_max: 27
+                })
+                decoded = bytearray()
+                cursor = at
+                while not decoder.eof:
+                    if decoder.needs_input:
+                        if cursor >= size:
+                            break
+                        f.seek(cursor)
+                        source = f.read(min(input_chunk, size - cursor))
+                        if not source:
+                            break
+                        cursor += len(source)
+                    else:
+                        source = b''
+                    remaining = max_decoded + 1 - len(decoded)
+                    if remaining <= 0:
+                        break
+                    chunk = decoder.decompress(source, max_length=remaining)
+                    decoded.extend(chunk)
+                    if not chunk and not decoder.eof:
+                        break
+                if not decoder.eof or len(decoded) > max_decoded:
+                    continue
+            except (zstd.ZstdError, ValueError, EOFError):
+                continue
+
+            if decoded.startswith(b'rgxd'):
+                frame_count += 1
+                found.extend(rdr1_rgxd_shaders(decoded, f'/{rel}#ZSTD@{at:#x}'))
+                consumed = cursor - at - len(decoder.unused_data)
+                if consumed > 0:
+                    scan_at = max(scan_at, at + consumed)
+        print(f'rpf6: /{rel}: {frame_count} RGXD frames, {len(found) - shader_count} shaders', flush=True)
+
+def rdr1_pkd_shaders(d,rel):
+    import struct,zlib
+    found,o,v=[],12,memoryview(d)
+    if len(d)<12: return found
+    for _ in range(struct.unpack_from('<I',d,8)[0]):
+        z=zlib.decompressobj()
+        try: member=z.decompress(v[o:])
+        except zlib.error:
+            red(f'/{rel}: PKD member at {o:#x} is not zlib; remaining members skipped'); break
+        if not z.eof:
+            red(f'/{rel}: PKD member at {o:#x} ends early; remaining members skipped'); break
+        if b'\x91\x68\x86\x19' in member: found.extend(glslc_shaders(member,f'/{rel}#ZLIB@{o:#x}',need=False))
+        o=len(d)-len(z.unused_data)
+    return found
+
 def scan_file_in(args):
     path, rel = args[:2]
     stem, ext = os.path.splitext(path)
     if ext in ('.data', '.patch', '.debug', '.nxpc') and os.path.exists(stem + '.dict'): return rel, {}, set(), {}   # read through its Next Level Games index (nlg_shaders)
     with open(path, 'rb') as f: head = f.read(16)
     found = Shaders(); trees = {}
+    if head[:4] == b'RPF6':
+        rdr1_rpf6_shaders(path, rel, found)
+        return rel, uniq_keys(found), var_pairs(found), trees
+    if head[:8] == b'\x03\x00\x00\x00\x00\x00\x00\x00' and rel.endswith('.pkdswitch'):
+        with open(path, 'rb') as f: found += rdr1_pkd_shaders(f.read(), rel)
+        return rel, uniq_keys(found), var_pairs(found), trees
     if head[:12] == VFS3:   # PEANUTS: a Level-5 VFS3 archive (vfs3_members): its shader members, each checked against its extension
         with open(path, 'rb') as f:
             for name, data in vfs3_members(f, rel):
@@ -4607,7 +4715,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     with pool(J, common, {}, zdicts, direct) as ex:   # PEANUTS: direct param above
         n = len(big) + len(files)
         results += pooled(ex, big, n, cache=cache)   # PEANUTS begin: the files with pn; when a file scanned to check differs, all of them scanned again
-        try: results += pooled(ex, files, n, len(big), chunk=16, cache=cache, pn=pn)
+        try: results += pooled(ex, files, n, len(big), chunk=1, cache=cache, pn=pn)
         except Exception as e:
             if not (pnm and isinstance(e, pnm.Stale)): raise
             pn.forget(cache); results += pooled(ex, files, n, len(big), chunk=16, cache=cache)   # PEANUTS end
