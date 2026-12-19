@@ -3746,20 +3746,56 @@ def rdr1_rgxd_shaders(d, label):
         else: print(f'[RED] {label} program @{h:#x}: {why}; left out',flush=True)
     return out
 
-def rdr1_rpf6_shaders(path,rel,found):
-    import re,mmap
-    z=zstd_mod()
-    with open(path,'rb') as f,mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as d:
-        for m in re.finditer(re.escape(ZSTD_MAGIC),d):
-            o=m.start()
-            try:
-                dec=z.ZstdDecompressor()
-                if dec.decompress(d[o:o+0x10000],max_length=4)!=b'rgxd': continue
-                dec,out,p=z.ZstdDecompressor(),[],o
-                while not dec.eof and p<len(d) and sum(map(len,out))<=(64<<20):
-                    out.append(dec.decompress(d[p:p+(1<<20)])); p+=1<<20
-            except z.ZstdError: continue
-            if dec.eof: found.extend(rdr1_rgxd_shaders(b''.join(out),f'/{rel}#ZSTD@{o:#x}'))
+def rdr1_rpf6_shaders(path, rel, found):
+    """Read RAGE RPF6 shader frames without repeatedly inflating the same archive.
+
+    RPF6 files contain many zstd frames. A frame's compressed payload may itself
+    contain bytes equal to the zstd magic; after a valid frame is decoded, resume
+    searching at its end rather than trying every magic inside that payload.
+    Decode incrementally and cap a candidate at 64 MiB so a damaged frame cannot
+    allocate unbounded memory on the phone.
+    """
+    import mmap
+    zstd = zstd_mod()
+    with open(path, 'rb') as f:
+        if os.fstat(f.fileno()).st_size == 0:
+            return
+        with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            pos = 0
+            size = len(data)
+            chunk_size = 1 << 16
+            max_decoded = 64 << 20
+            while pos <= size - len(ZSTD_MAGIC):
+                at = data.find(ZSTD_MAGIC, pos)
+                if at < 0:
+                    break
+                pos = at + 1
+                try:
+                    decoder = zstd.ZstdDecompressor().decompressobj()
+                    decoded = bytearray()
+                    cursor = at
+                    while cursor < size and len(decoded) <= max_decoded:
+                        part = decoder.decompress(data[cursor:min(cursor + chunk_size, size)])
+                        decoded.extend(part)
+                        cursor += chunk_size
+                        if decoder.eof:
+                            break
+                    if not decoder.eof or len(decoded) > max_decoded:
+                        continue
+                    # RAGE's shader container starts with the RGXD signature.
+                    if not decoded.startswith(b'rgxd'):
+                        continue
+                    found.extend(rdr1_rgxd_shaders(bytes(decoded), f'/{rel}#ZSTD@{at:#x}'))
+                    # Do not search compressed-frame contents for another frame.
+                    pos = cursor - (chunk_size - (cursor - at) % chunk_size) if False else at + 4
+                    # The next search is advanced to the decoder's consumed input
+                    # position; unused_data marks bytes belonging to the next frame.
+                    unused = getattr(decoder, 'unused_data', b'')
+                    consumed = cursor - len(unused)
+                    if consumed > at:
+                        pos = consumed
+                except (zstd.ZstdError, ValueError):
+                    continue
 
 def rdr1_pkd_shaders(d,rel):
     import struct,zlib
