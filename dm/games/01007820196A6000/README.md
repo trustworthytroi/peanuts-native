@@ -4,9 +4,9 @@ Update v458752, SDK 15.3.2 (`nnSdk-15_3_2`, `NintendoSDK_NVN-15_3_2`), NVN. Rock
 
 ## Status
 
-Boots, plays the opening and reaches player control on Turnip and on Qualcomm's own driver (with push descriptors off there, below). Device results: see [Tested on](#tested-on).
+The device results below are from the newer upstream implementation (0.2.2.1), not this 0.1.9 backport. This backport adds the RPF6 and PKD shader readers plus the game profile, but it has not yet been tested on a device. The Qualcomm-specific push-descriptor workaround is not included because its host-side support is newer than 0.1.9.
 
-## Tested on
+## Upstream reference tests (0.2.2.1)
 
 - AYN Thor (Adreno 740), game 1.0.7 (base v0 + update v458752, imported from NSZ and prepared in the app), Docked, 1x, SGSR 1, frame cap 60, 2026-12-03.
   - Turnip 27.0.0-R2 (Vulkan 1.4.367): language screen, EULA, title, new game, the opening cutscenes, then about 11 minutes of play in Armadillo (walking, running,
@@ -17,13 +17,13 @@ Boots, plays the opening and reaches player control on Turnip and on Qualcomm's 
     1.64 GB, total PSS 2.04 GB. Sound: no underruns in play, the sound's lead within -93 to +20 ms of the frames (mean -25 ms).
     With push descriptors on, the opening crashed at the station clock in 6 of 6 starts.
 
-## Push descriptors on Qualcomm's driver before 512.800
+## Qualcomm driver caveat for this 0.1.9 backport
 
-`push_desc_qcom_old off` (game.tsv): with push descriptors the driver's `vkResetCommandBuffer` faults (`SIGSEGV` at `0x02000000000000f0`, scudo `deallocate`) at the
+The 0.1.9 backport does not disable push descriptors automatically. On Qualcomm drivers before 512.800, the upstream implementation found that with push descriptors enabled the driver's `vkResetCommandBuffer` faults (`SIGSEGV` at `0x02000000000000f0`, scudo `deallocate`) at the
 same shot of the opening (Armadillo station, the platform clock), about 3 minutes in. The pointer it frees comes from the driver's own per-command-buffer state
 and is not a heap pointer, so that state was overwritten inside the driver. It does not depend on the host's recording: it crashed the same way with
 `DM_VK_PUSH_DELTA=0` (whole pushes only), `DM_VK_ENC=0` (no encoder thread), `DM_VK_CHUNK=0 DM_VK_CHUNK_PASS=0` (one command buffer per submission), and under the
-Khronos validation layer, which reported no lifetime, in-use or threading error. With `DM_VK_PUSH_DESC=0` or the profile key it plays past the shot and on.
+Khronos validation layer, which reported no lifetime, in-use or threading error. The upstream implementation played past the shot with `DM_VK_PUSH_DESC=0` or its profile key; that per-game profile switch has not been backported here.
 Turnip runs the same shot with push descriptors. The key changes nothing on Turnip or on Qualcomm 512.800 and later (docs/reference/rendering.md).
 
 ## Builds
@@ -36,8 +36,8 @@ Turnip runs the same shot with push descriptors. The key changes nothing on Turn
 
 - RomFS: 134 RAGE `RPF6` archives (`.rpf`), two Bink movies (`.bk2`) and the `.pkdswitch` / `.pkiswitch` pair. An `RPF6` archive's table of contents and name table are encrypted; its members are plain zstd frames.
 - Shaders are `rgxd` effect files: each program is a GLSLC output record `{0x19866891, code size, control size, code, control}`. `shaders.rpf` holds 131 effects with 3,413 programs (2,089 vertex, 1,324 pixel), all unique. `main` embeds 20 more effects with 168 programs (44 vertex, 124 pixel), which the existing `main` readers already take.
-- `shader_split.py` reads `RPF6` archives by their zstd members whose first bytes are `rgxd` (`rpf6_shaders`), so no key is needed.
-- `d11extra/langselect.pkdswitch` is the language screen shown before the boot, the game's first frame. It is a pack of 165 zlib members (fonts, texts) with a 12-byte header; its `.pkiswitch` indexes the same offsets. Two members are whole GLSLC outputs, a vertex and a pixel shader built by another GLSLC version than `shaders.rpf` (control +0x790 = 0x14, not 0x1f). `main` loads them as they are (no patching before `nvnProgramSetShaders`). `shader_split.py` reads them with `pkd_shaders`. Without them the first screen stays black: two `not in the shader library` lines at frame 1.
+- `shader_split.py` reads `RPF6` archives by their zstd members whose first bytes are `rgxd` (`rdr1_rpf6_shaders`), so no key is needed.
+- `d11extra/langselect.pkdswitch` is the language screen shown before the boot, the game's first frame. It is a pack of 165 zlib members (fonts, texts) with a 12-byte header; its `.pkiswitch` indexes the same offsets. Two members are whole GLSLC outputs, a vertex and a pixel shader built by another GLSLC version than `shaders.rpf` (control +0x790 = 0x14, not 0x1f). `main` loads them as they are (no patching before `nvnProgramSetShaders`). `shader_split.py` reads them with `rdr1_pkd_shaders`. Without them the first screen stays black: two `not in the shader library` lines at frame 1.
 - 3,583 shaders in all (2,134 vertex, 1,449 pixel); no compute shaders.
 - Vertex / pixel pairs: the effects' technique tables are not parsed, so `shader_pairs.tsv` holds only the 45 single-stage covers the split adds for `main`'s and the language screen's vertex shaders.
 
