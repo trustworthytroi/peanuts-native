@@ -37,7 +37,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build on-device packer stage
         run: |
-          zsh android/ondevice/build.sh "$RUNNER_TEMP/nxpack" all
+          zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/nxpack" all
       - name: Build Troi Native debug APK
         working-directory: android/app
         run: |
