@@ -3747,66 +3747,73 @@ def rdr1_rgxd_shaders(d, label):
     return out
 
 def rdr1_rpf6_shaders(path, rel, found):
-    """Read RAGE RPF6 shader frames using Python 3.14 compression.zstd.
+    """Stream RAGE RPF6 shader frames without mapping or reading the whole archive.
 
-    Feed bounded archive chunks to the incremental decoder. Passing the whole
-    remaining RPF6 file makes unused_data retain a potentially multi-gigabyte
-    archive tail when a frame ends; that can trigger Android's low-memory
-    killer even when decompressed output is capped.
+    RDR1's shaders.rpf can be large. mmap of the entire archive caused the
+    Android pack process to be killed on memory-constrained devices. Search in
+    bounded blocks and feed only bounded input chunks to Python 3.14's
+    incremental compression.zstd decoder.
     """
-    import mmap
     zstd = zstd_mod()
     with open(path, 'rb') as f:
-        if os.fstat(f.fileno()).st_size == 0:
+        size = os.fstat(f.fileno()).st_size
+        if size == 0:
             return
-        with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            pos = 0
-            size = len(data)
-            max_decoded = 64 << 20
-            input_chunk = 64 << 10
-            frame_count = 0
-            shader_count = len(found)
-            print(f'rpf6: scanning /{rel} ({size:,} bytes)', flush=True)
-            while pos <= size - len(ZSTD_MAGIC):
-                at = data.find(ZSTD_MAGIC, pos)
-                if at < 0:
+        scan_at = 0
+        search_chunk = 4 << 20
+        input_chunk = 64 << 10
+        max_decoded = 64 << 20
+        frame_count = 0
+        shader_count = len(found)
+        print(f'rpf6: scanning /{rel} ({size:,} bytes)', flush=True)
+        while scan_at <= size - len(ZSTD_MAGIC):
+            f.seek(scan_at)
+            block = f.read(min(search_chunk + len(ZSTD_MAGIC) - 1, size - scan_at))
+            offset = block.find(ZSTD_MAGIC)
+            if offset < 0:
+                if len(block) <= len(ZSTD_MAGIC) - 1:
                     break
-                pos = at + len(ZSTD_MAGIC)
-                try:
-                    decoder = zstd.ZstdDecompressor(options={
-                        zstd.DecompressionParameter.window_log_max: 27
-                    })
-                    decoded = bytearray()
-                    cursor = at
-                    while not decoder.eof:
-                        if decoder.needs_input:
-                            if cursor >= size:
-                                break
-                            end = min(cursor + input_chunk, size)
-                            source = data[cursor:end]
-                            cursor = end
-                        else:
-                            source = b''
-                        remaining = max_decoded + 1 - len(decoded)
-                        if remaining <= 0:
+                scan_at += len(block) - (len(ZSTD_MAGIC) - 1)
+                continue
+
+            at = scan_at + offset
+            scan_at = at + len(ZSTD_MAGIC)
+            try:
+                decoder = zstd.ZstdDecompressor(options={
+                    zstd.DecompressionParameter.window_log_max: 27
+                })
+                decoded = bytearray()
+                cursor = at
+                while not decoder.eof:
+                    if decoder.needs_input:
+                        if cursor >= size:
                             break
-                        chunk = decoder.decompress(source, max_length=remaining)
-                        decoded.extend(chunk)
-                        if not chunk and not decoder.eof:
+                        f.seek(cursor)
+                        source = f.read(min(input_chunk, size - cursor))
+                        if not source:
                             break
-                    if not decoder.eof or len(decoded) > max_decoded:
-                        continue
-                except (zstd.ZstdError, ValueError, EOFError):
+                        cursor += len(source)
+                    else:
+                        source = b''
+                    remaining = max_decoded + 1 - len(decoded)
+                    if remaining <= 0:
+                        break
+                    chunk = decoder.decompress(source, max_length=remaining)
+                    decoded.extend(chunk)
+                    if not chunk and not decoder.eof:
+                        break
+                if not decoder.eof or len(decoded) > max_decoded:
                     continue
-                if not decoded.startswith(b'rgxd'):
-                    continue
+            except (zstd.ZstdError, ValueError, EOFError):
+                continue
+
+            if decoded.startswith(b'rgxd'):
                 frame_count += 1
                 found.extend(rdr1_rgxd_shaders(decoded, f'/{rel}#ZSTD@{at:#x}'))
-                # Skip the consumed frame, not its possibly huge trailing archive data.
                 consumed = cursor - at - len(decoder.unused_data)
                 if consumed > 0:
-                    pos = max(pos, at + consumed)
-            print(f'rpf6: /{rel}: {frame_count} RGXD frames, {len(found) - shader_count} shaders', flush=True)
+                    scan_at = max(scan_at, at + consumed)
+        print(f'rpf6: /{rel}: {frame_count} RGXD frames, {len(found) - shader_count} shaders', flush=True)
 
 def rdr1_pkd_shaders(d,rel):
     import struct,zlib
