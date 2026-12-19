@@ -22,7 +22,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-started on-device game building: reading local game files and compiling game shaders." />
         </service>
-        <service android:name="dev.peanuts.build.BuildService" android:exported="false" android:foregroundServiceType="dataSync" />   <!-- PEANUTS: the library's build service (import → Prepare → companion) -->
-        <service android:name="dev.peanuts.build.ModBuildService" android:exported="false" android:foregroundServiceType="dataSync" />   <!-- PEANUTS: the modded-variant build (DESIGN-MODS.md "Code injection"), the Mods section's "Build with mods" -->
+        <service android:name="dev.peanuts.build.BuildService" android:exported="false" android:foregroundServiceType="specialUse|dataSync">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local game building: importing game files and preparing a game pack." />
+        </service>
+        <service android:name="dev.peanuts.build.ModBuildService" android:exported="false" android:foregroundServiceType="specialUse|dataSync">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local game building with mods." />
+        </service>
     </application>
 </manifest>
